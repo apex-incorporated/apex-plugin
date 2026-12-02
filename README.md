@@ -1,6 +1,6 @@
-# Apex Plugin for Cursor & Grok Bot
+# Apex Plugin for Grok Build & Grok Bot
 
-Official [Apex](https://apex.inc) plugin and hosted MCP connector for **Cursor**, **Grok Bot**, and any MCP Streamable HTTP client.
+Official [Apex](https://apex.inc) plugin and hosted MCP connector for **Grok Build** (formerly Cursor), **Grok Bot**, and any MCP Streamable HTTP client.
 
 Turn growth into a science directly from your editor or AI assistant: inspect revenue and attribution, wire tracking, create and graduate experiments, record and refine beliefs, compose communications and Adaptive Journeys, and manage Partner Network programs across all of your Apex workspaces.
 
@@ -14,7 +14,7 @@ https://app.apex.inc/api/mcp
 
 No API keys or environment variables are required:
 
-1. Install the **Apex** plugin from Cursor Marketplace or Grok Bot (or add `https://app.apex.inc/api/mcp` as an HTTP MCP server).
+1. Install the **Apex** plugin from the Grok Build or Grok Bot marketplace (or add `https://app.apex.inc/api/mcp` as an HTTP MCP server).
 2. Click **Sign in with Apex** when prompted.
 3. Choose your permissions (**Read & Write** or **Read-only**) and whether to allow **All workspaces** or pin the connection to **One workspace**.
 4. Start asking your agent about your workspaces — e.g. `"List my Apex workspaces"` or `"Show running experiments"`.

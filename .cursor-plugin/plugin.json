@@ -2,7 +2,7 @@
   "name": "apex",
   "displayName": "Apex",
   "version": "1.0.0",
-  "description": "Connect Cursor and AI agents to your Apex workspaces to run experiments, inspect attribution and revenue, manage beliefs, communications, Adaptive Journeys, and Partner Network programs.",
+  "description": "Connect Grok Build, Grok Bot, and other AI agents to your Apex workspaces to run experiments, inspect attribution and revenue, manage beliefs, communications, Adaptive Journeys, and Partner Network programs.",
   "author": {
     "name": "Apex Sciences, Inc.",
     "email": "support@apex.inc",
