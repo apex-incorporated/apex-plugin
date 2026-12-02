@@ -1,0 +1,60 @@
+# Apex Plugin for Cursor & Grok Bot
+
+Official [Apex](https://apex.inc) plugin and hosted MCP connector for **Cursor**, **Grok Bot**, and any MCP Streamable HTTP client.
+
+Turn growth into a science directly from your editor or AI assistant: inspect revenue and attribution, wire tracking, create and graduate experiments, record and refine beliefs, compose communications and Adaptive Journeys, and manage Partner Network programs across all of your Apex workspaces.
+
+## One-Click Setup (OAuth 2.1)
+
+This plugin connects to Apex's hosted Streamable HTTP MCP server at:
+
+```text
+https://app.apex.inc/api/mcp
+```
+
+No API keys or environment variables are required:
+
+1. Install the **Apex** plugin from Cursor Marketplace or Grok Bot (or add `https://app.apex.inc/api/mcp` as an HTTP MCP server).
+2. Click **Sign in with Apex** when prompted.
+3. Choose your permissions (**Read & Write** or **Read-only**) and whether to allow **All workspaces** or pin the connection to **One workspace**.
+4. Start asking your agent about your workspaces — e.g. `"List my Apex workspaces"` or `"Show running experiments"`.
+
+### Working Across Multiple Workspaces
+
+One Apex connection covers every organization and workspace your account belongs to:
+
+- Call `list_workspaces` to see all workspaces your account can access.
+- Call `switch_workspace` to change the default workspace for subsequent tool calls.
+- Pass `workspace_key` directly on any tool call to query or update a specific workspace without changing the active workspace (ideal for multi-workspace bots and concurrent tasks).
+- If you pinned the connection to a single workspace during sign-in, Apex enforces that boundary on the server.
+
+## Permissions & Scopes
+
+| Scope | What it allows |
+|---|---|
+| `mcp:read` | Read workspaces, metrics, attribution, experiments, beliefs, communications, journeys, campaigns, partners, and setup status. |
+| `mcp:write` | Create, edit, archive, and publish experiments, beliefs, communications, journeys, campaigns, links, and workspace settings. |
+
+Every request runs under your own Apex organization role and permissions. Choosing **Read-only** during OAuth approval blocks all mutating actions on the server.
+
+## OAuth 2.1 Discovery Endpoints
+
+- Protected Resource Metadata (RFC 9728): `https://app.apex.inc/.well-known/oauth-protected-resource`
+- Authorization Server Metadata (RFC 8414): `https://app.apex.inc/.well-known/oauth-authorization-server`
+- Dynamic Client Registration (RFC 7591): `https://app.apex.inc/api/oauth/register`
+- Authorization (PKCE S256 required): `https://app.apex.inc/oauth/authorize`
+- Token Exchange & Rotating Refresh: `https://app.apex.inc/api/oauth/token`
+- Token Revocation (RFC 7009): `https://app.apex.inc/api/oauth/revoke`
+
+## Included Skills
+
+This plugin ships Apex's ambient agent skills under `./skills/`, teaching your AI assistant how to wire tracking safely, check for live experiments before editing code, compose journeys and emails, and read attribution accurately.
+
+## Support, Privacy & Legal
+
+- Website: https://apex.inc
+- Documentation: https://app.apex.inc/docs/mcp/installation
+- Support: https://app.apex.inc/support · support@apex.inc
+- Privacy Policy: https://apex.inc/legal/privacy
+- Terms of Service: https://apex.inc/legal/terms
+- License: MIT (`./LICENSE`)

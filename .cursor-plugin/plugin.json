@@ -1,0 +1,29 @@
+{
+  "name": "apex",
+  "displayName": "Apex",
+  "version": "1.0.0",
+  "description": "Connect Cursor and AI agents to your Apex workspaces to run experiments, inspect attribution and revenue, manage beliefs, communications, Adaptive Journeys, and Partner Network programs.",
+  "author": {
+    "name": "Apex Sciences, Inc.",
+    "email": "support@apex.inc",
+    "url": "https://apex.inc"
+  },
+  "homepage": "https://apex.inc",
+  "repository": "https://github.com/apex-incorporated/apex-plugin",
+  "license": "MIT",
+  "keywords": [
+    "apex",
+    "growth",
+    "experiments",
+    "ab-testing",
+    "attribution",
+    "analytics",
+    "communications",
+    "journeys",
+    "partners",
+    "mcp"
+  ],
+  "logo": "assets/apex-logo-plate.png",
+  "mcpServers": "./mcp.json",
+  "skills": "./skills/"
+}

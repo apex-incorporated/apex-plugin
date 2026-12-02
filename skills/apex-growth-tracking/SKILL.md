@@ -1,0 +1,212 @@
+---
+name: apex-growth-tracking
+description: Instrument products with Apex — event naming, identity stitching, snippet vs SDK, and what to measure across the growth loop. Use when the user adds forms, auth, onboarding, billing, notifications, or any funnel touchpoint.
+---
+
+# Apex growth tracking
+
+Apex ingests **events** and **identities** so experiments, attribution, and intelligence layers have signal. This skill covers **what to track**, **how to name events**, and **how to keep identity consistent** across anonymous and logged-in users.
+
+## Surfaces
+
+| Surface | Role |
+|---------|------|
+| **Web SDK** — snippet (`/api/apex-js`) | Marketing sites — automatic attribution helpers, heartbeat, snippet-mode experiments, `apex.track` / `apex.identify` |
+| **Mobile SDK** — Capacitor plugin | iOS / Android apps — install attribution, in-app purchases, device-level identifiers |
+| **Server Events API** — `POST /api/v1/events` | Backends — Stripe webhooks, CRM milestones, scheduled jobs; SDK helpers `sendServerEvent` / `sendServerEvents`, MCP tool `send_server_event` |
+| **npm SDK** (`@apex-inc/sdk`) | Apps and backends — `init`, `track`, `identify`, `trackForm`; batches to `POST /api/events`. Also exports `sendServerEvent` for the Server Events API flow |
+| **MCP** | `track_event` (browser-style ingest), `send_server_event` (Server Events API with idempotency), `identify_user` |
+
+## Event naming
+
+- Use **snake_case** or **dot-separated** consistent verbs: `page_viewed`, `signup_started`, `trial_started`, `notification_clicked`.
+- Include **context** in properties, not in the event name explosion: `track("ui_action", { action: "click", name: "Start trial", location: "pricing" })` vs dozens of `pricing_start_trial_clicked` events.
+- For experiments, include **`experimentId`** and **`variant`** when the event is relevant to that exposure.
+
+## Canonical attributes (the Schema)
+
+Apex keeps a per-workspace **Schema** (data dictionary) of the attributes you send via `identify()` and `track()`. Every workspace ships with a **canonical attribute registry** in snake_case (`first_name`, `last_name`, `postal_code`, `created_at`, `plan`, `lifetime_value`, …). Emitting canonical names keeps templates clean and resolvable.
+
+- **Prefer canonical snake_case trait names.** `identify("u_1", { first_name: "Ada", postal_code: "94105" })` — not `firstName` / `zip`.
+- **Aliases still resolve.** Apex maps common aliases onto canonical names automatically (`firstName`→`first_name`, `zip`→`postal_code`, `fname`→`first_name`), both in the variable catalog and at send time, so `{{first_name}}` works even if the payload used an alias. But sending canonical names avoids the mapping step and the "needs mapping" state.
+- **Wired vs not.** A variable shows **green (wired)** once Apex has observed it in a real payload, **red (not wired)** until then. There's no way to mark something wired without data flowing — fire a real (or test) `identify`/`track` to light it up.
+- **Map non-canonical fields.** If a workspace already sends `firstName`, use the `map_attribute` MCP tool (or the Schema settings page) to point it at `first_name`. Inspect the current Schema with `get_schema`.
+
+## Identity stitching
+
+When a user was anonymous and then becomes known (signup, login, checkout email):
+
+- Call **`identify`** with a stable `userId` and pass **`traits.email`** when applicable.
+- **Server-side** `identify` (webhooks, API routes): pass **`traits.visitorId`** = value of the browser **`apex_vid`** cookie so the stitch links to the real marketing session. Without it, Apex may create a synthetic visitor disconnected from prior events.
+- **Declined cookies, then sent a form or signed up**: the snippet, and under `requireConsent` the SDK's `trackForm` and `identify` with an email (plus `identify` in the React Native and Capacitor apps), still make them a person with the answers they gave. No browsing is joined, no ad click id is kept, and advertising is recorded as denied, so no ad platform hears about them. Do not build a workaround to "recover" those visits. See `/docs/concepts/consent`.
+- **Sign-out**: call **`reset()`** from `@apex-inc/sdk` (or `window.apex.reset()` on snippet-only sites) in every logout handler. It starts the browser as a fresh anonymous visitor, so a shared computer does not credit the next person's visits to the last one. Without it, Apex still never merges two signed-in people; anonymous visits go to whoever signed in on that browser most recently.
+
+## B2B accounts + groups (model the company, not just the seat)
+
+For B2B, revenue belongs to the **account** (company), not the individual. Add a nested `account` object to the SAME `identify` you already call at login/signup:
+
+```ts
+identify(user.id, {
+  email: user.email,
+  account: { id: "acct_acme", name: "Acme Inc", plan: "enterprise", seat_count: 25 },
+});
+```
+
+Apex upserts the Account, links the user as a member, and rolls every member's revenue into one account LTV (no double counting). `account.id` is required — Apex never infers the company from a shared email domain.
+
+If your product has an intermediate org-unit layer (workspaces / teams / projects), assert it with `groups[]` on the same identify — the "model a team/workspace layer" recipe:
+
+```ts
+identify(user.id, {
+  account: { id: "acct_acme", name: "Acme Inc" },
+  groups: [
+    { id: "ws_prod", name: "Production", kind: "workspace", role: "admin" },
+    { id: "team_growth", name: "Growth Team", kind: "team", parent_id: "acct_acme" },
+  ],
+});
+```
+
+Each group becomes a sub-account of `parent_id` (defaults to `account.id`) and the user is linked to it. Read it back with `apex.accounts.list()` / `.subaccounts(id)` / `.people(id)` / `.contactGroups(contactId)` (SDK) or `list_accounts` / `list_sub_accounts` / `get_contact_groups` (MCP). Revenue lands on the billed account; a parent's LTV is its own counters, not the sum of children.
+
+## What to measure by loop phase
+
+- **Acquisition**: landing views, campaign params (UTM already captured by snippet where configured), signup started.
+- **Activation**: key "aha" actions, onboarding step completion, time-to-value milestones.
+- **Retention**: return sessions, habit metrics, feature usage depth.
+- **Revenue**: checkout started, subscription created, invoice paid (often from server webhooks + `track`).
+
+Prefer **one primary metric** per experiment or initiative; track secondary metrics as properties.
+
+## Common mistakes
+
+- **Too many unique event names** — hard to analyze and dashboard.
+- **No identify** at conversion — cannot tie anonymous funnel to customer.
+- **Missing visitorId** on server identify — breaks stitch to snippet session.
+- **PII in event names** — never put email or names in the event string; use properties and follow privacy policy.
+
+## SDK quick reference
+
+```typescript
+import { init, track, identify, trackForm } from "@apex-inc/sdk";
+
+init({ workspaceKey: "your-workspace-key", apiUrl: "https://your-apex-host.com" });
+track("step_completed", { step: 2, flow: "onboarding" });
+identify("user_123", { email: "u@example.com", visitorId: req.cookies.get("apex_vid") });
+```
+
+**Signed sign-ins.** A browser or app `identify()` can't change an existing person unless the server signs it. In the sign-in handler: `const userHash = await signSignIn(process.env.APEX_SIGN_IN_SECRET!, email)` (secret from Settings → Workspace → Signed sign-ins), then pass `userHash` in the client's identify traits (snippet: third argument `{ userHash }`). Never put the secret, a server key, or a personal key in client or mobile code; apps use an app key (`apex_pk_…`). See `/docs/identity/signed-sign-ins`.
+
+## Server Events API quick reference (MMP-085)
+
+When the event originates server-side (webhooks, cron, CRM), prefer `sendServerEvent` over `init` + `track`:
+
+```typescript
+import { sendServerEvent, newIdempotencyKey } from "@apex-inc/sdk";
+
+await sendServerEvent(
+  { apiKey: process.env.APEX_API_KEY! }, // apex_sk_…
+  { type: "purchase_completed", email, country: order.country, data: { value: 99, currency: "USD" } },
+  { idempotencyKey: stripeEvent.id ?? newIdempotencyKey() },
+);
+```
+
+Or via MCP for agent-driven test calls:
+
+```
+send_server_event({
+  type: "purchase_completed",
+  email: "user@example.com",
+  country: "US",
+  data: { value: 99, currency: "USD" },
+  idempotencyKey: "test-run-001"
+})
+```
+
+## People Read — `GET /api/v1/people/{id}` (CPPE-008)
+
+When an agent needs to inspect one human's identity across web visits, mobile installs, and contact records, call the People Read API. It returns the unified Person graph or `data: null` if the target is unknown.
+
+```bash
+curl "https://app.apex.inc/api/v1/people/$(printf %s 'user@example.com' | jq -rR @uri)" \
+  -H "x-api-key: $APEX_API_KEY"
+```
+
+- Requires the `people:read` scope on the API key.
+- Returns 200 with `data: null` (not 404) on unknown targets.
+- Every successful read is audited as `person_read_v1`.
+- Pair with `/dashboard/people/{personId}` in the Apex web app for a UI view of the same graph.
+
+## Environment separation — same key everywhere
+
+Use the **same `workspaceKey`** in Xcode, TestFlight, and the store. The phone files the build. Do not guess `staging.` / `qa.` / `dev.` hosts and do not set `environment` from `NODE_ENV`.
+
+Four buckets:
+
+- **Production** — hosts the merchant named live, plus App Store / Play production.
+- **Beta** — TestFlight, Play closed tracks, vendor preview hosts Apex can prove, plus hosts they named as Beta.
+- **Dev** — Xcode Run, Gradle DEBUG, sideloaded, localhost.
+- **Unclassified** — we could not prove a bucket. This is never Production.
+
+Every environment bills. Client-sent `environment` never makes money Production. On `send_server_event`, `environment: beta` or `dev` keeps the event out of revenue and ad platforms, and `consent: denied` keeps it from being forwarded. Pass `country` (ISO two-letter, from the order's address or the signup request's edge country): a backend sends from its own location, so Apex never guesses one, and under "ask only where the law requires it" a sale or lead with no country is held back from ad platforms. Do not create a second workspace. Name live hosts with `list_workspace_environments` / `set_workspace_environments` (or Foundations) before you trust the Production slice. Unmatched merchant hosts stay Unclassified. To clear the Unclassified Notice, name the host — do not add a second key and do not set `environment: production` on a server purchase to "fix" dollars. See `/docs/mobile/test-vs-production`.
+
+Server events may send `environment` / `release_channel`. Missing stays Unclassified. Required for honesty, not required to ingest.
+
+## SKAN conversion values (iOS)
+
+Apple's SKAdNetwork postbacks carry a fine value 0–63 and a coarse value low / medium / high. Apex holds the workspace's meaning for those numbers on the iOS app as a **SKAN schema**, and the Capacitor plugin reads it on the device (`/api/mobile/skan/schema/resolve`, cached a day) and sets the conversion value for you as events fire. The workspace never types a 0–63 value in the normal path.
+
+- **Read** it with `get_skan_schema`. `schema: null` means the workspace has not named its values; send them to Set up Apex → Mobile → "Say what Apple's numbers mean" (one question: which event means an install was worth it).
+- **Write** it with `set_skan_schema` only when the owner asked for specific values. Nested keys are snake_case: `windows[].values[].{key_event_id, event_name, fine_value, coarse_value, lock_window}`. Prefer `key_event_id` from `list_key_events` on non-base rungs so Apple's taxonomy never couples to raw mobile event names (Apex resolves `key_event_id` to raw mobile events server-side on `/api/mobile/skan/schema/resolve`). Fine 0 is `app_install` and 1 is `app_open` — reserved. One value per key event or event per window; Apex returns `problems` with a path per fault on a bad schema.
+- The setup step turns green when the schema maps the worth-it event. Do not mark it complete yourself.
+- The SKAN page headline (`/dashboard/mobile/skan`) reads the schema back in the owner's words: "<n> iPhone installs Apple told us about · <n> were worth it". Postbacks on values you have not named show as one amber sentence, not a to-do list.
+
+## Apple Ads installs (iOS)
+
+Apple tells an iPhone app which Apple Ads campaign, ad group and keyword brought each install (Apple's AdServices token). The Apex app SDK reads it on first launch and Apex credits the install to Apple Ads (source `apple_ads`). This needs no Apple Ads connection and no tracking permission, so Apple Ads installs are already counted for any iPhone app on the SDK.
+
+Connecting Apple Ads adds what the install record can't carry: campaign and keyword names, and daily spend per campaign, which makes cost per install real.
+
+- **Who it's for.** Only workspaces with an iPhone app. Don't offer Apple Ads to a website-only or Android-only workspace.
+- **Connect** with `connect_apple_ads`, in two calls. With no ids it returns Apex's public key. The owner pastes it into Apple Ads (Account Settings, then API) for an API user with the API Account Read Only role or higher, and Apple shows a client id, team id and key id. Call again with those three. Apex checks them live and returns yesterday's spend per campaign. If the API user sees more than one ad account, nothing is saved and `ad_accounts` lists them: ask the owner which, then call again with `ad_account_id`. Never invent ids. The private key never leaves Apex; don't ask the owner for one.
+- **Read** installs per campaign and keyword with `get_source_performance` (`scope: "all"`, or `scope: "source", ref: "apple_ads"`). Not connected, campaigns and keywords show as Apple's numbers ("campaign 542370539") with no spend. Connected, they show names, spend and cost per install. These installs come from the app, not from clicks, so they sit beside the click counts rather than inside them.
+- **Spend** syncs hourly into Attribution under the Apple Ads channel, like Meta and Google. Hand-entered Apple Ads spend stops counting once the connection is live, so nothing is counted twice.
+
+## Data Sources & unified analytics
+
+Apex tags every event with the **producer** it came from — a **Data Source** — derived server-side from `platform` + `surface` + (mobile) `bundleId` + `hostname`. The kinds: **Website** (one source; subdomains are a `hostname` dimension), **iOS** / **Android** (one per app), **Backend** (the Server Events API). `dataSourceId` + `hostname` are **reporting-only** dimensions — filter by them, never gate on them.
+
+When the user asks "where does my data come from?", "which sources are live?", "web vs mobile split", or "which hostnames are busiest?", use the MCP tools:
+
+- `list_data_sources` — registry + live status (live / listening / stalled / not-started).
+- `create_data_source` — register a source before events arrive (e.g. Backend).
+- `get_data_source_health` — diagnose a silent source.
+- `get_analytics_sources` — per-source / per-platform / per-hostname breakdown over a range.
+- `get_analytics_hostnames` — the hostname catalog.
+
+The `apex://data-sources` resource exposes the same breakdown as a read-only snapshot.
+
+## Ads, links and the people they bring
+
+When the owner asks "what did this link bring me?", "which ad got me sign-ups?", or "how is LinkedIn doing?", call `get_source_performance`:
+
+- `scope: "link", ref: "<slug>"` (or `handle/slug` for a partner's link), `scope: "campaign", ref: "<utm_campaign>"`, `scope: "source", ref: "linkedin"`, or `scope: "all"`.
+- Add `compare: "previous"` for a before-and-after, `include_people: true` for who they are.
+- A breakdown leaves out a figure it can't know (device and country are per click, ads have no Apex-side visitors). Don't read a missing figure as zero.
+
+How a person is tied to an ad, strongest first:
+
+1. **The exact ad on the click.** Each platform fills `apex_ad` with the ad's id when the owner adds one line to their ads. It is optional: one Apex Link per ad already credits each ad (point 3), so suggest the line only when two ads share a link. Apex does not show it in the dashboard. The line, by platform:
+   - LinkedIn: `apex_ad={{AD_ID}}`, as a URL tracking parameter on the ad account or campaign.
+   - Meta: `apex_ad={{ad.id}}`, in each ad's URL parameters.
+   - Google Ads: `apex_ad={creative}`, in the account's Final URL suffix.
+   - TikTok: `apex_ad=__CID__` (`__ADID_V2__` for Smart+). `__AID__` is the ad group, not the ad.
+   - Microsoft Advertising: `apex_ad={AdId}`, in the account's Final URL suffix.
+2. **LinkedIn `utm_content`**, when it holds an ad id Apex has synced.
+3. **The link a single ad lands on.** Apex syncs each ad's landing URL and points the Apex Link at it (`list_apex_links` shows them as `platformAds`). When exactly one ad of one platform lands on a link, people who came through that link are credited to that ad.
+
+An Apex Link with no tags still credits the people who came through it — recording the sending social network when tapped from a social app (including mobile in-app browsers that strip referrers), or `"Apex Link"` when there is no social sender. Never invent UTMs to make that work. For exact per-post numbers, still use one link per post per platform (or `create_apex_links_for_content`); when one link is reused across several posts, Apex separates networks at the tap, steps expired 24-hour Stories aside, and splits active same-network posts by daily activity (labeled `Estimated · shared link`) instead of double-counting.
+
+## Related
+
+- Experiments and variants: **apex-experimentation** skill.
+- Programmatic experiment management: `@apex-inc/sdk` management client (`createManagementClient`) where available. Grouped by surface: `apex.experiments.*`, `apex.links.*`, `apex.keyEvents.*`, `apex.conversions.*`, `apex.adoption.*`, `apex.communications.*`, `apex.mobile.skan.*`.

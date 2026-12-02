@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "apex": {
+      "type": "http",
+      "url": "https://app.apex.inc/api/mcp"
+    }
+  }
+}

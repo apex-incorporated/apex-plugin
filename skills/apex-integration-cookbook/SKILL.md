@@ -1,0 +1,506 @@
+---
+name: apex-integration-cookbook
+description: Recipes for integrating Apex into products — SDK wiring, form tracking, auth/signup events, Stripe lifecycle, communication triggers, and event naming conventions. Use when the user is adding Apex tracking to their product or wiring events to communications and experiments.
+---
+
+# Apex integration cookbook (SDK)
+
+Step-by-step recipes for integrating Apex via the `@apex-inc/sdk` package. For snippet-only sites or MCP-driven setup, see the full cookbook in `@apex-inc/mcp-server`.
+
+## SDK setup
+
+```typescript
+import { init, track, identify, trackForm, shutdown } from "@apex-inc/sdk";
+
+init({
+  workspaceKey: "YOUR_WORKSPACE_KEY",
+  apiUrl: "https://your-apex-url",  // optional, defaults to relative /api
+  flushInterval: 10000,              // ms between batch sends (default: 10s)
+  flushAt: 20,                       // batch size trigger (default: 20)
+  debug: false                       // log events to console
+});
+```
+
+Events are batched and sent to `POST /api/events` automatically. Call `flush()` before page unload if needed, or `shutdown()` to stop tracking.
+
+## Recipe 1: Signup and authentication
+
+```typescript
+// On signup
+track("user_signed_up", { method: "email", plan: "free" });
+identify(user.id, {
+  email: user.email,
+  name: user.name,
+  visitorId: getCookie("apex_vid")  // stitch to pre-signup browsing
+});
+
+// On login
+track("login", { method: "google" });
+identify(user.id, { email: user.email });
+```
+
+The `visitorId` trait links the anonymous marketing session to the authenticated user. Without it, pre-signup attribution is lost.
+
+## Recipe 2: Onboarding funnel
+
+```typescript
+track("onboarding_step_completed", { step: "connect_data_source", stepNumber: 2, totalSteps: 5 });
+track("onboarding_completed", { timeToComplete: elapsedMs });
+```
+
+Events like `onboarding_completed` automatically match to active tenant communications when the trigger system is wired.
+
+## Recipe 3: Stripe subscription lifecycle
+
+```typescript
+// In your Stripe webhook handler
+track("subscription_created", { plan: "pro", amount: 9900, currency: "usd" });
+identify(userId, { plan: "pro", lifecycleStage: "paying" });
+
+// On cancellation
+track("subscription_cancelled", { reason: "too_expensive" });
+identify(userId, { lifecycleStage: "churned" });
+```
+
+## Recipe 4: Feature usage
+
+```typescript
+track("feature_used", { feature: "export_report", format: "csv" });
+track("milestone_reached", { milestone: "first_experiment_completed" });
+```
+
+Use one event name with a `feature` property — not dozens of unique event names.
+
+## Recipe 5: Form tracking (shortcut)
+
+```typescript
+trackForm({
+  email: formData.email,
+  formId: "contact-form",
+  action: "demo_request",
+  fields: { company: formData.company, role: formData.role }
+});
+```
+
+`trackForm` fires `form_submit` + `identify` in one call.
+
+## Recipe 6: Server-side events (Server Events API)
+
+For backend events (webhooks, cron jobs, CRM milestones), use the **Server Events API**: `sendServerEvent` / `sendServerEvents` from `@apex-inc/sdk`. This is the canonical replacement for raw `fetch()` calls to `/api/events`.
+
+```typescript
+import { sendServerEvent, newIdempotencyKey } from "@apex-inc/sdk";
+
+// Stripe webhook example
+await sendServerEvent(
+  { apiKey: process.env.APEX_API_KEY! }, // apex_sk_…
+  {
+    type: "purchase_completed",
+    email: customer.email,
+    visitorId: cookieJar.get("apex_vid"), // optional but improves stitching
+    data: { value: invoice.amount_paid / 100, currency: "USD", order_id: invoice.id },
+  },
+  { idempotencyKey: stripeEvent.id }, // dedupe on retry
+);
+```
+
+Why prefer the Server Events API over `fetch("/api/events")`:
+
+- **Idempotency-key** — retries don't double-count.
+- **clientType: "server"** — the Conversion Loop dashboard classifies events correctly.
+- **Single endpoint** — `/api/v1/events` is the documented, OpenAPI'd integration surface.
+- **Typed errors** — the wrapper throws on non-2xx with a clear `error.code` from the API.
+
+For batches > 1 event, use `sendServerEvents(config, events, { idempotencyKey })`. Above 100 it splits into requests of 100 with a stable key for each. Give every event a stable `eventId` too, so a retry cut differently still counts once. Inside a sign-up or sign-in path pass `{ timeoutMs: 1500, throwOnError: false }` so Apex never fails the login. The SDK retries network errors, timeouts, Apex server errors and rate limits up to twice on its own, with the same key and inside `timeoutMs`; don't add a retry loop around it.
+
+For agent-driven testing through MCP, use the **`send_server_event`** tool — same endpoint, exposed as a single-call MCP tool with the idempotency key generated for you.
+
+## Event naming conventions
+
+- **snake_case**: `user_signed_up`, `feature_used`, `invoice_paid`
+- Context in **properties**: `track("ui_action", { action: "click", name: "Start trial", location: "pricing" })`
+- For experiments, include `experimentId` and `variant` in properties
+- One primary metric per experiment; secondary metrics as properties
+
+## Identity stitching checklist
+
+1. Call `identify(userId, { email, visitorId })` when the user becomes known
+2. `visitorId` = value of the browser `apex_vid` cookie
+3. Server-side: pass `traits.visitorId` to link to the browser session
+4. Without stitching, pre-signup attribution is lost
+
+## Partner Network patterns
+
+### Credit a partner for a self-serve signup
+
+When a visitor arrives from an affiliate link (`?utm_source=affiliate&utm_campaign=<handle>`) and signs up on your site, the Apex snippet automatically stitches the referral to the resulting Contact. The conversion auto-credits on the next purchase event (MMP-096 wiring).
+
+No SDK calls needed for basic attribution. Use `list_partner_program_members(programId)` to see who's actually earning.
+
+### Run a manual-approval program + vet applicants in a script
+
+```typescript
+import { createManagementClient } from "@apex-inc/sdk/management";
+const apex = createManagementClient({ workspaceKey, apiKey });
+
+// Create the program
+const program = await apex.createProgram({
+  name: "Vetted Partners",
+  vertical: "saas",
+  commissionStructure: { type: "revshare", percentage: 25, appliesTo: "subscription" },
+  visibility: "public",
+  approvalMode: "manual", // every applicant needs review
+});
+
+// ...applicants land in /admin/partners/applications for human review.
+// The SDK doesn't wrap the approval flow — that's an admin-auth path.
+// But merchants can monitor who's joined:
+const members = await apex.listProgramMembers(program.id);
+```
+
+### Batch-approve the week's partner sales
+
+```typescript
+const queue = await apex.listPendingPayouts();
+const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+const lastWeek = queue.awaitingApproval.items.filter(c => Date.parse(c.occurredAt) >= weekAgo);
+const result = await apex.approvePayouts(lastWeek.map(c => c.id));
+console.log(`Approved ${result.approved.length}, skipped ${result.skipped.length}`);
+```
+
+**Approving does not fire Stripe transfers.** The next `run-payouts` cron cycle (per your `autoPayoutPolicy`) batches + fires. Design reason: reserve holdback window (90 days for NEW partners) has to elapse before transfer.
+
+### Give an enterprise partner a custom rate
+
+```typescript
+await apex.updateMembershipRate("prof_acme", {
+  commissionStructure: { type: "revshare", percentage: 35, appliesTo: "subscription" },
+  reason: "Enterprise negotiation - Q4 contract",
+});
+```
+
+Overrides are sticky. Updating the program default later won't overwrite this partner's rate (only `applyProgramDefaultToMembers` can mass-update, and it respects sticky overrides).
+
+### Disclose fees accurately in your UI
+
+```typescript
+const { fees } = await apex.getEffectiveFees();
+// Show merchants what they're charged per fee kind.
+// source: "merchant_override" means they have a custom (enterprise) rate.
+```
+
+## Recipe — Mobile build sources (TestFlight vs App Store)
+
+Apex auto-detects which build a mobile event came from and routes accordingly. Use the same `workspaceKey` everywhere — there's no separate sandbox key to provision.
+
+### Detection (no SDK code required)
+
+iOS uses StoreKit 2's `appStoreReceiptURL` to distinguish `app-store`, `testflight`, and `xcode-debug`. Android uses `PackageManager.getInstallSourceInfo()` (API 30+) to distinguish `play-production`, `play-internal`, and `sideloaded`, with `BuildConfig.DEBUG` overriding to `xcode-debug` for local builds.
+
+```typescript
+import { Apex } from "@apex-inc/capacitor-plugin";
+
+await Apex.initialize({ workspaceKey: "wsk_..." });
+// That's it. The next event includes `releaseChannel` + `releaseChannelSource`.
+```
+
+### Override for Android closed-test tracks
+
+iOS overrides are ignored (the receipt always wins). On Android, `getInstallerPackageName()` can't distinguish Play production from closed-test tracks, so you can supply a hint at init time:
+
+```typescript
+import { Apex } from "@apex-inc/capacitor-plugin";
+import { ApexChannel } from "./build-config"; // BuildConfig.APEX_CHANNEL
+
+await Apex.initialize({
+  workspaceKey: "wsk_...",
+  releaseChannel: ApexChannel, // "play-internal" for closed-test variant
+});
+```
+
+Use Gradle `buildConfigField` to inject the channel per build variant so the value is wired at compile time, not runtime.
+
+### Billing implications
+
+Every environment bills — Dev, Beta, Production, and Unclassified. The monthly-reset free tier is the relief valve, not an environment exemption. `testMode` is a dry-run flag, not a free TestFlight bucket.
+
+Naming a site reclassifies events from that hostname immediately. Stored identity is not rewritten. Do not set `environment: production` to "fix" Unclassified money.
+
+### Name live sites before you trust Production
+
+Call `list_workspace_environments` (it also returns `unclassified_hosts_seen`) then `set_workspace_environments` with `production_hosts` and optional `beta_hosts`. Apex will not guess `staging.`. Naming reclassifies events from those sites at read time. Stripe / server purchase recipes must not set `environment: production` to "fix" Unclassified money.
+
+### When NOT to recommend a separate workspace
+
+Some MMP vendors require two workspace keys (sandbox + live). Apex does not. If a merchant asks "should I use a different workspace for beta?" or "do I need a sandbox key?", the answer is **no**: point to `/docs/mobile/test-vs-production` and walk them through Foundations → Tell Apex which hosts are live.
+
+## Related
+
+## Recipe: register and read Data Sources
+
+Each producer that sends events into a workspace is a **Data Source** (Website, iOS, Android, Backend). They auto-register on the first event; pre-register one (e.g. Backend) before wiring the Server Events API, and read the unified breakdown — via MCP tools or the SDK management client:
+
+- MCP: `create_data_source { kind: "server", name: "Backend API" }`, then `list_data_sources` / `get_analytics_sources` to audit coverage and volume.
+- SDK: `apex.dataSources.create(...)`, `apex.analytics.sources({ days: 30 })`.
+
+`dataSourceId` + `hostname` ride on every event as reporting-only dimensions (the `?source=` / `?platform=` / `?hostname=` analytics filters map to them). Never gate billing or access on a source.
+
+## Related
+
+- Event tracking fundamentals: see **apex-growth-tracking** skill
+- Experiment design: see **apex-experimentation** skill
+- Communication setup: see **apex-communications** skill
+- Affiliate / partner programs: see **apex-partner-network** skill
+
+## Recipe: Vertical instrumentation (Vertical Widget Packs, 2026-07)
+
+Each launch vertical has a canonical event set that unlocks its
+industry-specific dashboard pack. Wire the vertical's set and the
+matching widgets + read APIs light up automatically.
+
+Every pack read API accepts a relative window (`days` for event-based
+reports, `months` for month-grain MRR reports) OR an explicit
+`start` + `end` (YYYY-MM-DD, both together — explicit bounds win).
+Month-grain reports map the range to the UTC calendar months it covers.
+
+### B2B SaaS — recurring revenue
+
+```typescript
+// Subscription lifecycle (server transport — money truth). MRR-bearing
+// actions REQUIRE amount + period_type or the event is quarantined for
+// MRR purposes (an annual $299 sub must never read as $299 MRR).
+track("subscription_event", {
+  product_id: "pro_annual",
+  action: "start",           // start|renew|upgrade|downgrade|cancel|reactivate|trial_convert
+  amount: 299, period_type: "annual",   // → $24.92 MRR
+  seat_count: 25,
+});
+// Account economics via identify (typed: ApexAccountTraits)
+identify(user.id, { account_id: "acct_42", plan: "pro", mrr: 24.92, seat_count: 25 });
+```
+
+Unlocks: MRR waterfall, NRR/GRR, expansion & seats
+(`GET /api/saas/recurring-revenue`, `/api/saas/expansion` —
+`getSaasRecurringRevenue()` / `getSaasExpansion()` in the SDK,
+`get_saas_recurring_revenue` / `get_saas_expansion` via MCP).
+Connecting Stripe replaces manual events per account (Stripe wins).
+
+### E-commerce — product sales + returns
+
+```typescript
+track("product_view", { product_id: "sku_a", product_name: "Trail Runner", category: "footwear", value: 129.99 });
+track("add_to_cart", { product_id: "sku_a", value: 129.99, quantity: 1 });
+// Money truth from the server:
+track("order_placed", { order_id: "o_1", value: 129.99, currency: "USD" });
+// Returns are GOODS BACK; refunds are MONEY BACK — separate events, separate rates:
+track("return_requested", { order_id: "o_1", product_id: "sku_a", reason: "wrong_size" });
+track("return_completed", { order_id: "o_1", product_id: "sku_a", reason: "wrong_size", refunded: true });
+track("purchase_refunded", { order_id: "o_1", value: 129.99, currency: "USD", reason: "wrong_size", product_id: "sku_a" });
+```
+
+Unlocks: per-product funnel, returns & reasons, AOV/repeat
+(`GET /api/ecommerce/product-sales`, `/api/ecommerce/returns` —
+`getEcommerceProductSales()` / `getEcommerceReturns()` in the SDK,
+`get_ecommerce_product_sales` / `get_ecommerce_returns` via MCP).
+
+### Marketplace — two-sided lifecycle
+
+```typescript
+// Supply side (server recommended):
+track("seller_signup", { seller_id: "sel_1", store_name: "Atlas Outfitters" });
+track("listing_created", { listing_id: "lst_9", price: 120, currency: "USD" });
+// Demand side:
+track("search", { query: "trail runner", results_count: 24 });  // results_count powers zero-result-search rate
+track("offer_submitted", { listing_id: "lst_9", amount: 110 });
+// The transaction (SERVER — carries BOTH parties + the take):
+track("transaction_completed", {
+  transaction_id: "txn_1",
+  amount: 120,          // GMV — NEVER credited as your revenue
+  fee_amount: 14.4,     // the take — THIS is your revenue (required for revenue credit)
+  buyer_id: "u_9", seller_id: "sel_1", listing_id: "lst_9",
+  category: "footwear", geo: "US", price_band: "100-250",
+});
+// Tag sides via identify so segments work: marketplace_side / is_seller / store_name / payout_method (enum: stripe|paypal|bank_transfer|other)
+identify(user.id, { marketplace_side: "seller", is_seller: true, store_name: "Atlas Outfitters", payout_method: "stripe" });
+```
+
+Unlocks: liquidity, supply & demand, economics (GMV vs take), trust,
+concentration (`GET /api/marketplace/metrics`, sliceable by
+category/geo/price_band).
+
+### Agency — client portfolio
+
+No new events: each client is a LINKED WORKSPACE. Connect the client's
+ad accounts + Stripe in their workspace; per-client spend/revenue/ROI
+and the transparent at-risk rule roll up on the agency org
+(`GET /api/agency/clients` — org owner/admin sessions only; it is a
+financial boundary with no API-key lane).
+
+## Recipe: Set up Apex from this repo
+
+The full flow lives in the `apex-setup` skill and the `/setup-apex` prompt: sign in, which workspace this repo is, name it, install, watch events arrive, conversion, checklist, browser steps, first value.
+
+If get_setup_state shows first-run incomplete, name the merchant before inventing events.
+
+After ads are connected, make a paid Apex Link before inventing UTMs. Do not stamp conversion ack. `create_apex_link` writes the paid medium by default; pass `placement: "social-post"` (or `social-bio`, `other`) for a free post so it never lands in paid reporting. `other` needs `source` naming the site, show, or community (e.g. `indie-hackers`) so signups credit it by name. Leave `slug` out and Apex names the link from its campaign and platform (`spring-instagram`, or just `instagram` for a bio link); when the workspace already has a link with the same destination and tags, Apex hands that one back with `reused: true` instead of making a twin. Pass `slug` only when the owner wants a specific name. `archive_apex_link` retires a link and keeps its totals; check its clicks with `list_apex_links` and ask first if it has any. A link shows its landing page's card when pasted into Slack, iMessage, LinkedIn, or X; pass `preview_title`, `preview_description`, or `preview_image_url` only when that link should look different. `set_ad_measurement_events` chooses which sales to forward and returns a URL if the legal sentence is still open. `set_conversion_source_of_truth` records whether another tool already sends the sale; Apex holds everything for each ad platform until it is answered. `get_conversion_source_of_truth` shows what Apex found (a Meta pixel that only sends page views is fine; one that sends Purchase is a second sender) and the answer it suggests, and `recheck_ad_senders` reads it again after the owner turns something off. The rail finishes when those things exist — there is no mark-complete tool.
+
+## Recipe: one launch across several ad platforms (Apex Campaigns)
+
+When the same launch runs on Meta, Google, LinkedIn and TikTok, each platform has its own campaign with its own id. An **Apex Campaign** puts them under one name so spend, clicks and results read side by side under Attribution → Campaigns.
+
+1. `create_apex_link` for each ad version and platform, all with the same `campaign_name`.
+2. `create_apex_campaign({ name })` with that same name. Pass `members: [{ platform, platform_campaign_id }]` if the ads already exist.
+3. Once the ads are live and synced, `list_apex_campaigns` shows `unlinked_platform_campaigns`; link them with `add_apex_campaign_member({ campaign_id, members })`.
+
+Each platform keeps its own attribution, so the columns are not added into one cost per result unless the owner turns that on in the dashboard. Do not make a second Apex Campaign with the same name; `create_apex_campaign` refuses it.
+
+## Recipe: one piece of content, organic and paid side by side
+
+A piece of content is the variant its links carry (`utm_content`). When the same post goes out as an Instagram post, a LinkedIn post and a Meta ad, give every place the same campaign and the same variant, and Apex shows that content once with what its organic posts and its ads each brought.
+
+1. `create_apex_links_for_content({ campaign_id, variant, destination, places: [{ placement: "social-post", platform: "instagram" }, { placement: "social-post", platform: "linkedin" }, { placement: "paid-ad", platform: "meta" }] })` makes one link per place in one call. Use `campaign` (a name) when there is no saved Apex Campaign. All or nothing: one bad place makes no links.
+2. Once a post is up, `set_apex_link_post({ slug, post_url })` saves where the link went. YouTube, TikTok and X posts show their cover and title.
+3. `get_campaign_content({ campaign_id })` answers "which post worked, and did it work better organic or paid?": one row per variant with organic, paid and total. Organic never carries spend, so never divide organic results by ad spend. `rename_campaign_content` gives a variant the owner's name ("Founder story").
+4. `get_network_performance()` answers "what did each social network bring?": organic, paid, `ad_or_post` (a Meta click with no tag, which may be either) and total per network, each person counted once. Visits with no tag count for the network that sent them, so organic shows up even without Apex Links.
+5. For the posts themselves, connect the accounts the shop posts from: `start_integration_install({ type: "meta-organic" })` for Facebook Page Posts, `instagram-organic` for Instagram Posts, `start_integration_install({ type: "tiktok-organic" })` for TikTok Posts, `youtube-organic` for YouTube Posts, `threads-organic` for Threads Posts, `linkedin-pages` for LinkedIn Page Posts. These are separate from the ads connections on the same networks. One sign-in can share several Pages or accounts, so after it the owner ticks the ones that belong to this workspace on the connection's page, and Apex reads only those. Then `list_organic_posts()` answers "which of my posts worked?" and `list_organic_followers({ days: 30 })` answers "are my accounts growing?" (the change counts from the day the account was connected). A post Meta also ran as an ad shows once, marked boosted, with the ad's spend; the boosted mark needs Meta Ads connected too. A post with no Apex Link can come back from `get_organic_post` with a `suggestion`: the campaign version it looks like, because another post carrying that version's link has the same picture or nearly the same caption. Ask the owner. Yes is `link_organic_post({ postId, apexLinkSlug: suggestion.linkRef })`; no is `decline_organic_post_suggestion` with the same link, and Apex stops suggesting it for that post.
+
+## Recipe: define your key events
+
+A key event is an action that matters to the business: Lead captured, Qualified, Revenue realized. Attribution, campaign steps and ad platform sends all count the same ones. Ask the owner what counts before you make one; never guess from event names alone.
+
+1. `list_key_events` first. If one already means what the owner wants, change it with `update_key_event` instead of making a twin.
+2. `create_key_event({ name: "Lead captured", category: "lead", sources: [{ type: "custom_event", event_name: "application_submitted" }, { type: "custom_event", event_name: "audit_booked", where: [{ field_path: "plan", operator: "equals", value: "pro" }] }] })`. Any one source reaches it; every condition on a source must hold. Outside experiments Apex counts named events and form submissions (`form_submit`, optionally `selector: "#id"` and `target_url`), not clicks or page views.
+3. B2B: `entity_scope: "account"` makes a company reach it when its first person does. Send `lead_qualified` and `lead_lost` from the server with `account_id`.
+4. Changing sources, conditions or `entity_scope` makes a new version. Say so to the owner: people already counted keep the version they reached, and running tests keep the one they started on. A rename keeps the version.
+5. `get_key_event_reached({ key_event_id })` answers "who got there?". Rows say whether Apex saw it happen or found it later in history. History never goes to ad platforms, journeys or emails, so do not promise a send for those people.
+6. `update_key_event({ key_event_id, is_current_goal: true })` makes it the workspace's main goal: the one key event Home and Attribution count when no other is picked. A workspace has one. Tests, journeys and segments name their own.
+
+## Recipe: review the key events Apex suggests
+
+Apex reads the events a workspace sends and suggests how they add up: two events that mean the same moment (a sign-up sent from the web and from the server), a single standard outcome with no key event yet, an event that belongs on a key event the owner already has, or two key events that count the same thing. High-confidence groupings for new key events can be set up automatically by Apex when an admin opens Key events — every automatic setup is labeled "Set up by Apex" and can be undone. Start here before making a key event by hand.
+
+1. `suggest_key_events`. Shows open suggestions (with why and how sure Apex is), any key events Apex already set up automatically, and previously declined suggestions. An empty answer is normal: Apex waits until it has heard enough, and stays quiet when it isn't sure.
+2. Show the owner each suggestion with its reasons, in their words. Never accept one on your own. These change what the business counts.
+3. Before a merge or an add, `get_key_event_usage({ key_event_id })` and tell the owner which journeys, segments and tests follow that key event.
+4. Yes: `accept_key_event_suggestion({ suggestion_id })`. `name` calls it something else. `events` keeps only some of the suggested events; pass `keep_rest_open: true` to answer one event at a time without rejecting the rest. For a merge, `keep_key_event_id` picks which key event keeps its name (nothing is deleted; the merged key event stays hidden and keeps counting for anything that still names it).
+5. No: `dismiss_key_event_suggestion({ suggestion_id })`. Pass `events` on an add-to-key-event suggestion to say no to only those events while leaving the rest open. Apex won't offer a declined item again, and the answer makes future suggestions better.
+6. Undo any answer (including a key event Apex set up automatically or a previous no): `undo_key_event_suggestion({ suggestion_id })`. Turns it back into an open question and stops Apex from auto-setting it up again. Refuses if the key event is currently used by a journey, segment, active test, or ad platform send.
+7. Nothing suggested, and the owner knows what counts: `create_key_event` (recipe above).
+
+## Recipe: nurture leads until they qualify
+
+A lead business wants to keep writing to new leads and stop the day one qualifies. That is two key events (Lead captured, Qualified; make them with the recipe above) and one journey.
+
+1. `list_key_events` for both ids.
+2. `create_journey`, then `set_journey_trigger({ journey_id, key_event_id: "<Lead captured>" })`. Every event that reaches Lead captured starts it, from when it is published. People who were already leads, and people Apex later finds in their history, don't start it.
+3. `add_journey_exit({ journey_id, key_event_id: "<Qualified>" })`. The journey stops for anyone who qualifies, however they got there, and skips their pending sends.
+4. `set_journey_goal({ journey_id, key_event_id: "<Qualified>", window_days: 30 })`. The journey's calibrated impact and any test inside it are judged on qualifying, not on opens.
+5. Optional: `add_journey_branch` with `condition: { kind: "key_event_reached", key_event_id: "<a middle key event>" }` to send the further along leads a different letter.
+6. `create_segment({ name: "Leads not yet qualified", conditions: { match: "all", groups: [{ match: "all", conditions: [{ verb: "has", key_event_id: "<Lead captured>" }, { verb: "hasnt", key_event_id: "<Qualified>" }] }] } })` gives the owner the same people as a list to look at or send a one-off to.
+7. `publish_journey` once the owner has read it. For B2B, add `scope: "account"` on the segment's Qualified condition so a whole company drops out when one person there qualifies.
+
+## Recipe: send qualified leads to Meta
+
+Once a business has a `Qualified` key event (whether it counts one CRM event or several forms and server events), Apex can send it to Meta, Google, and LinkedIn as a single conversion so ad bidding optimizes for real qualified leads instead of raw form fills.
+
+1. `list_key_events` to find the `Qualified` key event's id (category `qualified_lead`).
+2. `preview_ad_platform_send({ key_event_id: "<Qualified>" })`. Show the owner:
+   - Which underlying events count toward it (`events`), all sent as ONE conversion
+   - What each ad platform will hear (Meta: `QualifiedLead` / `Lead`, Google Ads: Qualified Lead, LinkedIn: Qualified Lead)
+   - The 30-day count and estimated monthly send cost
+   - Whether any platform still needs conversion source-of-truth answered (`unanswered` → ask the owner and record with `set_conversion_source_of_truth`)
+3. Only after the owner says yes, call `add_ad_platform_send({ key_event_id: "<Qualified>", confirm: true })`.
+4. Live events go out from that moment on. Historical backfill never sends to ad platforms, and each person is sent at most once per key event across 90 days even if they trigger a second event on the same key event. Post-acquisition key events (expansion, referral, completion, retention, advocacy, churn) are refused.
+5. Optional: `get_key_event_timing({ from_key_event_id: "<Qualified>" })` shows how long qualified leads take to reach revenue overall and per campaign, so the owner can verify ad bidding is bringing faster-closing leads.
+
+## Recipe: start the people already in a segment
+
+A journey that starts when someone joins a segment starts only people who join after it went live. Editing the segment's rules, changing a key event, or importing people adds them to the segment but starts nobody.
+
+1. `start_people_already_in_segment({ journey_id })` without `confirm` counts who would start. Tell the owner the number.
+2. Only after they say yes, call it again with `confirm: true`. Each person starts once, within a minute. Nobody the journey ran for in the last 90 days starts again.
+3. On a draft, `publish_journey({ journey_id, confirm_live: true, who_starts: "everyone_already_in" })` does both. The default is from now on; ask first.
+
+## Recipe: which effort is bringing my key event
+
+The owner asks "which campaign is getting me signups?" or "is the podcast worth it?". `get_efforts` answers on one ruler for every kind of effort.
+
+1. `list_key_events` shows the key events in funnel order, the goal, and what each counts (which form on which page, or which named event). If the owner names a different goal, `update_key_event` with `is_current_goal: true` first so every report leads with it.
+2. `get_efforts({ grain: "campaign" })` lists each campaign with spend, people, how many reached each key event and the cost of each. Rows marked `›` open: `get_efforts({ grain: "ad", parent_grain: "campaign", parent_ref: "<ref>" })` lists that campaign's ads. Use `grain: "link"` or `"post"` for Apex Links and posts. Ad and post rows carry a link to their page in Apex; hand that to the owner instead of describing where to click.
+3. `compare: "previous"` adds each row's earlier figures. `people_of: "<ref>"` lists who a row brought, with the key events they reached and the path they came by, 50 at a time. The reply says when there are more; pass `people_offset` (and `people_limit`) for the next page.
+4. A campaign whose people go through their own steps (a webinar: registered, attended, booked a call) can be judged on them: `set_campaign_steps({ campaign_id, key_event_ids: [...] })`, first step first, ids from `list_key_events`. Its row then lists the steps. An empty list goes back to the goal.
+5. Quote spend of "—" as not recorded, never $0. A partner, podcast or post with no spend has no cost per result; do not divide. When a channel's LTGP:CAC says what it needs, give the owner the link it names rather than a guess.
+   When the owner asks about one ad platform ("how are my Meta ads?"), pass `integrations: ["meta-ads"]` with `grain: "ad"`. The All line still counts every platform; say so if you quote it. "platform says … Platform ROAS" is the ad platform's own claim; never add it to Apex's people or revenue.
+6. Before telling the owner to move money, `list_next_moves({ grain: "campaign", ref: "<ref>" })`. When Apex holds advice back, it says what would change the call; repeat that instead of advising on a small count.
+
+## Recipe: break down the funnel by a custom event property
+
+The owner asks "how does my funnel convert by `source_group`?" or "compare `plan_tier` from signup to purchase".
+
+1. `get_funnel({ breakdown_by: "source_group", start: "2026-11-01", end: "2026-11-28" })` slices the workspace's Key Events funnel by each person's earliest seen value for that property in the window, carrying it across downstream steps (including Stripe/Shopify purchases) with top 20 values plus `Other` and `(not set)`.
+2. For an ad-hoc step sequence, pass `steps: ["page_view", "quiz_started", "purchase"]` (event names or key event ids from `list_key_events`).
+3. Call `get_funnel({})` with no `breakdown_by` to see the workspace's schema property suggestions in `availableProperties`.
+
+## Recipe: compare credit rules
+
+The owner asks "would LinkedIn look better under linear?". Credit is worked out when read, so a rule can be tried without changing anything.
+
+1. `get_efforts({ grain: "channel" })` reads under the workspace's rule; the reply names it.
+2. `get_efforts({ grain: "channel", credit_model: "linear" })` reads the same people under the other rule. Compare the two rows for the channel.
+3. Only if the owner wants the change everywhere, `set_attribution_model({ attribution_model: "linear" })`. Attribution (including By channel) re-credits everyone, including people who signed up before.
+
+## Recipe: Apex Links for app installs (Mobile Measurement)
+
+An Apex Link is a short URL that routes to the App Store / Play Store when the app is not installed and carries the click through to the first open (deferred deep link). Apex credits the install to the link's campaign and sends it back to the ad network the click came from.
+
+```typescript
+import { createManagementClient } from "@apex-inc/sdk";
+const apex = createManagementClient({ apiKey, workspaceKey, apiUrl });
+
+// One link per campaign. Apex writes the tags and names it /spring-bows-meta.
+// Calling it again with the same answers returns that link (reused: true).
+const link = await apex.links.create({
+  destinationUrl: "https://www.example.com/spring",
+  placement: "paid-ad",
+  platform: "meta",
+  campaign: "spring-bows",
+});
+// Put link.url in the ad.
+
+const live = await apex.links.list({ enabled: true });
+```
+
+To put links on the merchant's own domain (`get.theirbrand.com`), ask the owner which host, then `set_link_domain({ host })`. The reply names the one DNS record to add and a `next` line to read back. After they add it, `check_link_domain`. `get_link_domain` reads where it stands. One custom domain per workspace is free with no card required (if `turning_on_needs` is ever set because the add-on has a price, say so rather than retrying).
+
+Experiments live under `apex.experiments.*` (`list`, `get`, `getResults`, `activate`, `promote`, `assignVariant`, `checkConflicts`, `checkLiveTests`). `apex.mobile` is reserved for install attribution and SKAN values.
+
+## Recipe: Buyer lists on ad platforms (MCP)
+
+A buyer list is one of the workspace's segments, kept on Meta, Google or TikTok by Apex and refreshed every day. The owner picks it on an ad set once, to leave buyers out of prospecting or to find more people like them. Same as Attribution → Ad platforms → Who sees your ads.
+
+1. `list_audiences` shows each list, its segment, the goal it was made for, the platforms it goes to, the platforms it actually reached, and how many people it holds back.
+2. `update_audience` changes where a list goes (`platforms`) or how many people are held back (`holdout_percent`: 0, 5, 10 or 20). 0 stops holding anyone back. Dropping a platform the list already reached deletes the list there, which cannot be undone. Without `confirm_delete: true` the tool changes nothing and lists those platforms in `would_delete_from`; ask the owner, then call again with it. A platform that refuses the delete comes back in `refused`.
+3. `remove_audience` takes the list off every platform it reached. It cannot be undone and any ad set using it stops using it, so ask the owner first and pass `confirm: true` only after they say yes. A platform that refuses comes back in `refused`; tell the owner to delete it there by hand.
+
+A held-back list that belongs to an Ad holdout experiment is the experiment's. These tools refuse it; pause or archive the experiment instead.
+
+When someone asks to be deleted or opts out of ads, Apex takes them off every list right away. If a platform refuses or isn't connected, they stay on it, and `list_audience_removals` shows them: how many each list still owes per platform, why, and what the platform said. Apex retries every day for 30 days, then stops (`stopped_retrying`) and waits for the owner. Tell the owner plainly that people who asked to be removed are still being shown ads there. If `why` is `not_connected`, the owner reconnects the platform; then call `retry_audience_removals` with the list's id, which also tries the ones Apex stopped on. Its `still_owed` says who is left.
+
+To add a list, start from what the owner wants its ads to do. `list_audience_goals` returns four goals: `win_back` (bought, but not within `window_days`, which comes from the workspace's kind of business), `stop_paying` (everyone who ever bought, left out of ads for new people), `interested` (added to cart or started checkout in the last 30 days and never bought; `locked` until those events arrive) and `lookalike` (everyone who bought, with what each spent, for a Meta value-based lookalike). Each says where its list can go now (`networks`) and which lists the workspace already made for it (`lists`). If a goal already has a list, ask whether they want another rather than a copy. Tell the owner who goes and where, then call `add_audience` with the goal and `confirm: true`. Apex saves the goal's rule as a segment named after the list, so the owner can change who's on it in Segments, and sends the list right away unless `send_now: false`. The result's `sent` says how many people each platform took. Spend goes only to Meta: neither Google's nor TikTok's list upload takes it, so a list that carries spend reaches them as the same people without it. Say so rather than calling a Google or TikTok list value-based.
+
+Before sending one of the workspace's own events (a trial start, a booked demo) to its ad platforms, call `preview_ad_platform_send` with the event name and what it means (`purchase`, `lead`, `signup`, `subscription`, `add_to_cart`, or `something_else`). Show the owner which platforms would hear it, under what name, and which can't and why, plus the `estimate`: how often it happened in the last 30 days and what a month of sends costs at the workspace's price. It saves and sends nothing.
+
+When the owner says yes, call `add_ad_platform_send` with the same event and meaning and `confirm: true`. It saves the send on the workspace's Conversion for that event, so experiments and goals count the same thing. If that Conversion already means something else, the tool is refused; change the meaning on Conversions first rather than picking a different meaning to get around it. For `something_else`, Apex makes the custom conversion on Meta itself so campaigns can optimize for it, and a rule on LinkedIn. If `couldnt_make` comes back, tell the owner that platform's reason. A platform showing `not_agreed` only hears it after the owner agrees on Attribution → Ad platforms; the tool never agrees for them. If `without_consent_answer` is `not_sent`, only events that carry a yes go out. `list_ad_platform_sends` shows what is being sent, and `remove_ad_platform_send` stops one and keeps the Conversion.
+
+Google only takes the sales Apex sends into an "Import from clicks" conversion. When the Google Ads page says the account has none (or only website-tag conversions), tell the owner Apex can make one in their Google Ads, then call `create_google_purchase_conversion` with `confirm: true`. It defaults to the account sales go to and saves the new conversion as where they go. If `primary` is false, say Apex made it secondary because their tag already counts purchases, so Google doesn't count each sale twice. If `email_matching` is false, only sales that came from a Google ad click count until the owner turns on enhanced conversions for leads in Google Ads (Goals, then Settings). If `saved` is false, the owner still has to sign in or agree on the Google Ads page.
+
+## Recipe: Revenue key events & billing deduplication
+
+Before adding a tracked event (like `donation_made`, `deposit_made`, `deal_won`, `quote_accepted`, or a custom payment event) to a Revenue (`purchase` / `subscribe`) key event:
+
+1. Call `get_revenue_sources` to see which billing or CRM tools (Stripe, Shopify, QuickBooks, HubSpot) are connected and which source is counting as primary right now.
+2. Connected billing tools (Stripe, Shopify, QuickBooks) stay primary over tracked server/browser events by default (`revenue_stream: "dedupe_with_billing"`), so adding a tracked event never silently replaces or double-counts billing.
+3. Only set `revenue_stream: "additive"` on a source if those dollars never pass through the connected billing tool (for example, offline wire deals or cash/check donations alongside Stripe). Always pass a stable `order_id`, `invoice_id`, `deal_id`, `donation_id`, or `deposit_id` so exact deduplication protects against accidental overlap.
+4. For `deposit_made`, ask first whether deposits are earned revenue or user wallet balances; wallet funds belong on their own non-revenue key event.
+5. To switch which source is the workspace's primary revenue source of truth, call `set_revenue_source_of_truth` without `confirm` first to preview the restatement impact, show the owner the before/after totals, and only call again with `confirm: true` after they agree.
+

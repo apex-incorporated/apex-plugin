@@ -1,0 +1,161 @@
+---
+name: apex-adoption
+description: Help users set up Apex Adoption — one Milestone per feature, one Adaptive Journey when they want letters (Nudge and/or Celebration), hours or days, unique Communications, and two stills. Use when they mention product adoption, activation letters, "people who haven't tried X", or feature adoption. A Milestone is NOT a Target.
+---
+
+# Apex Adoption (MCP)
+
+Adoption tracks whether each person has finished a Milestone. If they want letters, Apex stamps **one Adaptive Journey**:
+
+```
+Trigger: signed up (or the anchor)
+  Wait until they finish
+    on event    → Celebration Send → Exit   (or Exit if no letter)
+    on deadline → Nudge Send → Exit         (or Exit if just-track)
+```
+
+Just-track is a Milestone only. No Adaptive Journey. `scaffold: "none"`.
+
+Do **not** clone two templates. Do **not** create a second live Adaptive Journey for the same Milestone.
+
+## Words
+
+- **Milestone** — they finished one thing. Not a Target (that is an aggregate number by a date).
+- **Nudge** — the letter when they have not finished yet.
+- **Celebration** — the letter when they finish.
+- **Adaptive Journey** — the graph those letters ride.
+- **Communication** — the letter on a Send.
+- **Segment** — a saved Customers rule, only if they check save.
+- **Not yet / Done** — picture labels, not objects.
+
+Do not say reminder, congratulations, clock, or watch list as names they see.
+
+## Core idea
+
+- A Milestone is **This person** unless they set **Anyone here**. Absent `finish_when` = This person. Existing rows stay This person until they flip them.
+- **This person** — only that person finishes. Their letters stay theirs.
+- **Anyone here** — first person on the same **Account** (`identify({ account: { id } })`) finishes it for the company. Leftover Nudges stop for the others. **Only the person who did it gets the Celebration.** Trait finishes stay This person.
+- Company facts (snippet live, SSO, billing) → Anyone here. Person skills (ran a report, invited a teammate) → This person.
+- `update_adoption_milestone` can flip a live event Milestone. Flipping to Anyone here backfills leftover Nudges for Accounts that already have a doer. A teammate who joins later inherits Done.
+- Hours or days from signup (or the anchor). `0` is right away. 1 hour is not right away.
+- New Milestones default to **from now on** (`enroll_mode: "future"`). Do not publish a short clock on everyone already here (`enroll_mode: "all"`).
+- Each Send gets its **own** Communication. Never reuse `comm-adoption-nudge` or `comm-adoption-celebration`.
+- Extra Nudges are more hours or days on the deadline arm (duration Wait + Send). One lift for the protocol.
+- Completing the Milestone stops leftover Nudges (exit rule on the done event).
+- Celebration Send is holdout-exempt. Nudge honors holdout, opt-out, and the Nudge cap.
+- Every Nudge on a Milestone journey is a setup reminder (Celebrations are not). People turn them all off with one switch (`setupRemindersOptOut`) from the Unsubscribe link, the hosted preferences page, or `apex.preferences.update`. Nothing to wire. Do not tell a merchant to build a per-Milestone unsubscribe.
+- Already finished when the Wait starts → event arm. Do not sit to the deadline and Nudge.
+
+Name live hosts (`list_workspace_environments` / `set_workspace_environments` or Foundations) before you trust Production numbers. Unmatched hosts stay Unclassified.
+
+## When to Activate
+
+- "Nudge people who signed up but never ran their first report."
+- "Which features are people not finishing?"
+- "Set up activation letters."
+
+## Tool Map
+
+| Tool | When to use |
+|---|---|
+| `list_adoption_milestones` | See the current Milestones |
+| `get_adoption_milestone` | Inspect one |
+| `create_adoption_milestone` | Define a Milestone (just-track unless they compose) |
+| `compose_adoption_milestone` | Create a Milestone and stamp **one** Adaptive Journey |
+| `update_adoption_milestone` | Change priority / order / hours or days / on-off / `finish_when` |
+| `reorder_adoption_milestones` | Sequence for the Path funnel |
+| `delete_adoption_milestone` | Remove a Milestone |
+| `get_adoption_metrics` | Funnel + one lift number |
+| `get_adoption_user_progress` | One person's Path (Not yet / Started / Done) |
+| `get_adoption_account_progress` | One company's Path: who finished, how many are still Not yet |
+| `attach_adoption_milestone_still` | Attach Not yet or Done |
+| `list_adoption_milestone_stills` | List those two pictures |
+| `recapture_adoption_milestone_stills` | Capture from public pages on a named host |
+| `edit_communication` / `set_journey_send` | Write the letter on an existing Send |
+| `publish_journey` | Go live after preview |
+| `add_journey_step` | Hand-built Adaptive Journey only. Prefer compose. |
+
+Read-only summary: `apex://adoption`.
+
+## Compose
+
+`compose_adoption_milestone` with `scaffold`:
+
+- `both` (default) — Nudge + Celebration
+- `nudge` — deadline letter only
+- `celebration` — finish letter only
+- `none` — just-track
+
+Returns one `journey_id` (also `nudge_journey_id` for old callers) and each Send as `{ role, step_id, comm_id }`. `celebration_journey_id` is null on new rows.
+
+Params: `action_label`, `gap_hours` or `gap_days`, `nudge_clocks` (each hours or days), `save_not_yet_segment`, `save_done_segment`, `enroll_mode`, `finish_when` (`this_person` or `anyone_here`; event finishes only).
+
+Preview each Communication, then `publish_journey`. Leave the Milestone off until they confirm.
+
+Do not `add_journey_step` send on a compose-built path. Point the existing Send with `set_journey_send`.
+
+## Stills
+
+Two pictures: **Not yet** (empty screen) and **Done** (finished). The owner or agent attaches. No Apex default stills. Apex cannot sign into their product.
+
+**Public page** (anyone can open it):
+
+- Capture on the card, or `recapture_adoption_milestone_stills` on a **named workspace host**. Not localhost. A login wall writes nothing.
+- Or the CLI without a login file.
+
+**Signed-in product** (almost every SaaS moment) — Playwright on THEIR machine:
+
+1. Save a login file they already have from their tests, or:
+   `npx playwright codegen --save-storage .apex/auth.json https://app.theirproduct.com`
+2. Sit both screens:
+   ```
+   npx @apex-inc/mcp-server screenshot --milestone <id> --state not_yet --url https://app.theirproduct.com/reports --storage-state .apex/auth.json
+   npx @apex-inc/mcp-server screenshot --milestone <id> --state done --url https://app.theirproduct.com/reports --storage-state .apex/auth.json
+   ```
+3. Do not send the login file to Apex. Only the picture uploads.
+4. If they already have a PNG, `attach_adoption_milestone_still`.
+
+Do not use hosted recapture for a login wall.
+
+## Hand-built Adaptive Journey
+
+Only when they are not using compose:
+
+1. `create_journey` → `set_journey_trigger`
+2. `add_journey_step` `kind=wait` `mode=until_event` `trigger_contract_id` `deadline_iso`
+3. `add_journey_step` `kind=send` `arm=event` or `arm=deadline`
+4. `set_journey_send` if the Send already exists
+
+## Tool Invocation Order
+
+### "Nudge people who haven't run their first report"
+1. `list_adoption_milestones`
+2. `compose_adoption_milestone` with `scaffold: "nudge"`, `enroll_mode: "future"`, hours or days. Leave `active` off.
+3. Preview the Communication. `publish_journey`. Then turn the Milestone on.
+
+### "Celebrate when they start their first experiment"
+1. `compose_adoption_milestone` `scaffold: "celebration"` (or `both` if they also want a Nudge).
+2. Preview. Publish. Do not scaffold a Celebration on an event that already has a published operator letter — pass `scaffold: "nudge"`.
+
+### "Just track — no letter"
+1. `compose_adoption_milestone` `scaffold: "none"`.
+
+### "First person at the company finishes it for everyone"
+1. Event finish only. Pass `finish_when: "anyone_here"` on compose, or `update_adoption_milestone` on a live row.
+2. Company facts (snippet, SSO, billing) — not person skills.
+3. A flip on a live row backfills leftover Nudges. Use `get_adoption_account_progress` for the company report.
+
+### "Save not-yet as a Segment"
+Pass `save_not_yet_segment: true` (and/or `save_done_segment`) on compose. Names: `Not yet: {name}` / `Done: {name}`. Completing drops them from not-yet. The Adaptive Journey watch list stays private if they do not check this.
+
+### "Put pictures on a Milestone"
+Public page → `recapture_adoption_milestone_stills`. Signed-in page → CLI with `--storage-state` (recipe under Stills). Already have a PNG → `attach_adoption_milestone_still`.
+
+## Guardrails
+
+- Milestones start OFF.
+- Never call a Milestone a Target or a goal.
+- Unique Communications. Never reuse the shared catalog letter ids.
+- Do not publish a short clock on everyone already here.
+- Do not publish Website is talking / Send from your own domain / Started your first experiment / Connected your first integration unless they ask — those are Apex's own product drafts.
+- Capture fail never writes a still.
