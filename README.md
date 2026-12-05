@@ -28,6 +28,27 @@ One Apex connection covers every organization and workspace your account belongs
 - Pass `workspace_key` directly on any tool call to query or update a specific workspace without changing the active workspace (ideal for multi-workspace bots and concurrent tasks).
 - If you pinned the connection to a single workspace during sign-in, Apex enforces that boundary on the server.
 
+## Local Install (npm)
+
+The same tools also run on your machine as [`@apex-inc/mcp-server`](https://www.npmjs.com/package/@apex-inc/mcp-server) (stdio). Add to `.cursor/mcp.json` or your MCP client's equivalent:
+
+```json
+{
+  "mcpServers": {
+    "apex": {
+      "command": "npx",
+      "args": ["-y", "-p", "@apex-inc/mcp-server@latest", "mcp-server"]
+    }
+  }
+}
+```
+
+No key goes in the file. The first Apex tool call prints a link to approve the connection in your browser. For CI or a locked-down machine, set `APEX_API_KEY` instead (create one under **Settings → AI Agents**).
+
+### Compact vs. Full Tool Lists
+
+Apex has a large tool catalog. Clients that load every tool up front (Claude, VS Code Copilot, Windsurf, Codex) get **compact mode** automatically: about a dozen core tools plus `find_apex_tools`, `call_apex_read`, and `call_apex_write`, which reach the rest on demand. Editors that load tools lazily (Grok Build, Claude Code) get the full list. Override with `APEX_MCP_MODE=compact|full` or `--mode=...`, and narrow to some areas with `--groups=experiments,measurement` (or `?mode=compact&groups=...` on the hosted URL).
+
 ## Permissions & Scopes
 
 | Scope | What it allows |
