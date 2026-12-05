@@ -4,6 +4,8 @@ Official [Apex](https://apex.inc) plugin and hosted MCP connector for **Grok Bui
 
 Turn growth into a science directly from your editor or AI assistant: inspect revenue and attribution, wire tracking, create and graduate experiments, record and refine beliefs, compose communications and Adaptive Journeys, and manage Partner Network programs across all of your Apex workspaces.
 
+> **What's in this repository:** the plugin setup, the agent skills, and this guide. It is the public home of the Apex MCP server and the place to [open an issue](https://github.com/apex-incorporated/apex-plugin/issues). The server itself runs hosted at `app.apex.inc/api/mcp` and ships compiled on npm as [`@apex-inc/mcp-server`](https://www.npmjs.com/package/@apex-inc/mcp-server); its source is not published here.
+
 ## One-Click Setup (OAuth 2.1)
 
 This plugin connects to Apex's hosted Streamable HTTP MCP server at:
