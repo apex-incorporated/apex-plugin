@@ -1,0 +1,61 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "inc.apex/apex",
+  "title": "Apex",
+  "description": "Experiments, attribution, emails, journeys & partners from your agent. Browser OAuth sign-in.",
+  "version": "0.84.5",
+  "websiteUrl": "https://apex.inc/docs/mcp/installation",
+  "repository": {
+    "url": "https://github.com/apex-incorporated/apex-plugin",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://apex.inc/apex-icon-512.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@apex-inc/mcp-server",
+      "version": "0.84.5",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "APEX_URL",
+          "description": "Apex API base URL. Defaults to https://app.apex.inc.",
+          "default": "https://app.apex.inc",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "APEX_API_KEY",
+          "description": "Optional static API key. Sign-in uses browser device flow by default; no static key is needed.",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "APEX_WORKSPACE_KEY",
+          "description": "Optional starting workspace key. Sign-in uses browser device flow and defaults to .apex/workspace.json; no static key is needed.",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://app.apex.inc/api/mcp"
+    }
+  ]
+}
