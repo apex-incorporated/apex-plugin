@@ -7,6 +7,14 @@ description: Design, instrument, and analyze experiments with Apex — code expe
 
 Apex treats experiments as part of a scientific loop: **beliefs → hypotheses → predictions → experiments → outcomes → updated beliefs**. Your job is to suggest experiments when product or code changes could be validated with data, and to wire instrumentation correctly.
 
+## Pre-experiment epistemic check (Apex Belief Spec)
+
+Before calling `create_experiment`, inspect the workspace's belief graph and canonical library first (see the **apex-belief-spec** skill):
+
+1. Call `list_beliefs` and check `apex://calibration` so you never repeat a contradicted test or ignore competing claims.
+2. Call `list_belief_library` (or `reconcile_belief` for a custom claim) to link an existing belief or adopt a canonical belief (`adopt_belief` or `canonical_belief_id` on `create_experiment`) and inherit orthogonal guardrails.
+3. Record typed relationships (`link_beliefs` with `provenance: "inferred"`) when a test refines, competes with, or follows up an earlier belief, and pass an `intervention` snapshot (`change_class`, `mechanism`, `control_summary`, `variant_summary`) so pre-registration freezes both belief and intervention context.
+
 ## Grounded experiments — never invent claims
 
 Before writing ANY experiment variant copy, read the merchant's guardrail files if present: `.apex/brand-truth.md` (the facts you may claim), `.apex/brand-voice.md` (tone), `.apex/lexicon.md` (word rules). **Every factual claim in variant copy MUST trace to a line in `.apex/brand-truth.md` — cite which line.** If a claim isn't backed there, ASK the user; do not invent it. (Real incident, 2026-06-15: an agent wrote "Free shipping on every order" for an app that charges $8 under $100 — an ungrounded claim that would have invalidated the test.) If the files are missing, scaffold them via **Apex → Set up Apex → Intelligence → "Set up experiment guardrails"** and ask the owner to fill in the facts first.
@@ -58,7 +66,17 @@ the server prompts a fresh device approval rather than failing silently.
 
 ## MCP tools (when connected)
 
-Use Apex MCP tools for the full loop: `plan_experiment`, `start_reasoning`, `log_prediction`, `create_experiment`, `activate_experiment`, `get_results`, `promote_winner`, `archive_experiment`, `list_experiments`, `record_outcome`, `suggest_experiment`, `predict_impact`, `evaluate_feature`, `switch_workspace`, `attach_experiment_asset`, `verify_experiment_wiring`.
+Use Apex MCP tools for the full loop: `plan_experiment`, `start_reasoning`, `log_prediction`, `create_experiment`, `activate_experiment`, `get_results`, `promote_winner`, `stop_showing_winner`, `conclude_experiment`, `archive_experiment`, `list_experiments`, `record_outcome`, `suggest_experiment`, `predict_impact`, `evaluate_feature`, `switch_workspace`, `attach_experiment_asset`, `verify_experiment_wiring`.
+
+### Promoting and ending a test
+
+Promote only a test Apex has called. `promote_winner` (website and app tests) and `promote_experiment_winner` (letters and Adaptive Journey steps) go through the same check: Apex re-reads its own numbers and promotes the side it called. A test it has not called, and a side it did not call, are refused with the reason. Read the reason back to the owner. Do not work around it by writing a winner onto the test yourself. A test whose page changed mid-run, whose split is broken, or that Apex marked invalid is never promoted. Apex tells the test's belief what the test measured; do not record a second outcome for it.
+
+- `conclude_experiment` ends a test without promoting. A test Apex has called keeps its winner on record and its belief gets the winner outcome, so it can still be promoted afterward. A test Apex has not called ends without a winner.
+- `stop_showing_winner` undoes a promote on a website or app test: Apex shows the original to everyone again, and the winner stays on record. Say what visitors will see and wait for the owner's yes before calling it. A winner written into a letter is undone by restoring the letter's earlier version instead.
+- On a test run in the site's own code, the people in the workspace's holdout keep the original until the winner is written into the code. A test the snippet runs shows a promoted winner to everyone.
+- A letter test that runs on its own (not inside an Adaptive Journey) is ended by Apex once its window closes. With a winner, Apex tells the belief what the test measured, on the test's own goal, and the owner promotes the winner from the letter. A test whose letter was changed while it ran ends without a winner. Confirming the finding afterward adds the owner's words and does not move the belief a second time.
+- When the original wins, the finding says how much worse the best new version did. A finding below zero is a test the original won.
 
 `create_experiment` accepts `primaryMetricEvent`: a standard Apex event, or any event this workspace receives or defined with `define_event` (a merchant's own `demo_booked` works the same as `checkout_completed`). An event the workspace has never seen is refused with the closest names it does know. `update_experiment` and the API run the same check, and `GET /api/experiments/goal-check?event=` (SDK `experiments.checkGoalEvent`) asks it without creating anything.
 
@@ -101,7 +119,7 @@ Interactive flows: MCP prompts `new-experiment` and `experiment-review` orchestr
 For experiments that run inside an Adaptive Journey (control vs variant email/comm content) — or any unified experiment surface — use the cross-surface tools:
 
 - `get_experiment_results` — computed results + the readiness verdict (`collecting | decisive | inconclusive | guardrail`). Check this before promoting: only `decisive` means a confident winner.
-- `promote_experiment_winner` — re-verifies the readiness gate server-side, writes the winning variant's content into the canonical communication as a new version, and archives the losers. Pass `force: true` only to override the gate deliberately.
+- `promote_experiment_winner` — re-verifies the readiness gate server-side, writes the winning variant's content into the canonical communication as a new version, and archives the losers. Pass `force: true` only to override Apex's call deliberately. It never overrides a page that changed mid-run, a broken split, or a test Apex marked invalid.
 
 Journey-arm experiments are authored in the journey canvas (Experiment step) and launched on journey publish. They can also start from the communication side — see below.
 
@@ -205,9 +223,9 @@ When a user asks "did Apex actually work?" or "is this growth real?", reach for 
 | **Who is held back** | A persistent slice of everyone, from every journey and experiment | A share of the workspace's *known* people (email or phone Apex can hash), on Meta ad sets or Google campaigns | A share of the list being uploaded |
 | **What Apex does** | Suppresses journeys, forces control | Draws the list and builds it on the network as a **do-not-show** list. On Meta, Apex adds it to the ad sets itself once allowed; on Google, the workspace adds it as a campaign exclusion. Checks daily that it is on | Withholds part of the list from the sync |
 | **What is counted** | Every goal, forward-only | App installs in both lanes, after a washout, from the moment the exclusion is confirmed | The synced goal in both halves |
-| **Read it with** | `get_growth_reality` | `get_results` on the holdout; `verify_ad_exclusion` for "are the ads really off?"; `attach_ad_exclusion` to have Apex put the list on (Meta only) | The audience's activation page |
+| **Read it with** | `get_growth_reality` | `get_results` on the holdout; `verify_ad_exclusion` for "are the ads really off?"; `attach_ad_exclusion` to have Apex put the list on (Meta and TikTok) | The audience's activation page |
 
-Ad holdout, the short version. Ad holdouts run on Meta and Google only; offer no other network.
+Ad holdout, the short version. Ad holdouts run on Meta, Google and TikTok only; offer no other network. On TikTok, Apex puts the list on the ad groups itself the same way it does on Meta, and TikTok won't use a list under 1,000 matched people.
 
 1. **Prerequisites are setup steps, not tool calls.** The owner connects the network ("Pick your ad platforms"), agrees to hashed emails going to it, and — on Meta — lets Apex prove its token can put a do-not-show list on the account ("Let Apex hold people back from your ads"). `create_experiment` reads those and names what is missing; it does not work around them.
 2. **Create with the block.** `create_experiment({ name, surface: "paid_channel", paid_channel: { network: "meta", ad_set_ids: [...], holdout_percent: 0.2 } })`. No `target_url`, no control/variant copy, no `primary_metric_event` — installs are the metric. Preview first, as always.

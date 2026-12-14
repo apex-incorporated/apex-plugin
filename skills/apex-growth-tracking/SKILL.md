@@ -27,7 +27,7 @@ Apex ingests **events** and **identities** so experiments, attribution, and inte
 
 Apex keeps a per-workspace **Schema** (data dictionary) of the attributes you send via `identify()` and `track()`. Every workspace ships with a **canonical attribute registry** in snake_case (`first_name`, `last_name`, `postal_code`, `created_at`, `plan`, `lifetime_value`, …). Emitting canonical names keeps templates clean and resolvable.
 
-- **Prefer canonical snake_case trait names.** `identify("u_1", { first_name: "Ada", postal_code: "94105" })` — not `firstName` / `zip`.
+- **Prefer canonical snake_case trait names.** `identify("u_1", { first_name: "Ada", postal_code: "94105", picture: user.photoURL })` — not `firstName` / `zip`. Pass `name` and `picture` (or `avatar_url` / `photoURL`) when available at login so real profile photos render across Live activity, Live people, Known people, and Customers.
 - **Aliases still resolve.** Apex maps common aliases onto canonical names automatically (`firstName`→`first_name`, `zip`→`postal_code`, `fname`→`first_name`), both in the variable catalog and at send time, so `{{first_name}}` works even if the payload used an alias. But sending canonical names avoids the mapping step and the "needs mapping" state.
 - **Wired vs not.** A variable shows **green (wired)** once Apex has observed it in a real payload, **red (not wired)** until then. There's no way to mark something wired without data flowing — fire a real (or test) `identify`/`track` to light it up.
 - **Map non-canonical fields.** If a workspace already sends `firstName`, use the `map_attribute` MCP tool (or the Schema settings page) to point it at `first_name`. Inspect the current Schema with `get_schema`.
@@ -37,6 +37,7 @@ Apex keeps a per-workspace **Schema** (data dictionary) of the attributes you se
 When a user was anonymous and then becomes known (signup, login, checkout email):
 
 - Call **`identify`** with a stable `userId` and pass **`traits.email`** when applicable.
+- **Capacitor / Mobile apps**: call **`await Apex.identify({ email, userId })`** from `@apex-inc/capacitor-plugin` (or `@apex-inc/react-native`) where login succeeds and where an existing session restores on launch. If a shared web/Capacitor frontend loads `apex.js` alongside `@apex-inc/capacitor-plugin`, the latest `apex.js` automatically yields duplicate WebView auto-tracking and bridges `window.apex.track()` / `window.apex.identify()` onto the native plugin. Always run `npx cap sync` and verify on `/dashboard/debug/events` (Builds: `Beta` or `All`) that native `ios`/`android` events — not `in-app-webview` — are arriving. **Never** gate `Apex.initialize()`, `Apex.track()`, or `Apex.setConsent()` on Apple's ATT prompt (`requestTrackingAuthorization`) and **never** add `app.apex.inc` to `NSPrivacyTrackingDomains` (only `track.apex.inc` belongs there) — the plugin already handles ATT automatically and keeps first-party analytics flowing when Tracking is off. To verify `app_install` on TestFlight, delete and cleanly reinstall the app (updating over an existing install >7 days old intentionally suppresses `app_install`).
 - **Server-side** `identify` (webhooks, API routes): pass **`traits.visitorId`** = value of the browser **`apex_vid`** cookie so the stitch links to the real marketing session. Without it, Apex may create a synthetic visitor disconnected from prior events.
 - **Declined cookies, then sent a form or signed up**: the snippet, and under `requireConsent` the SDK's `trackForm` and `identify` with an email (plus `identify` in the React Native and Capacitor apps), still make them a person with the answers they gave. No browsing is joined, no ad click id is kept, and advertising is recorded as denied, so no ad platform hears about them. Do not build a workaround to "recover" those visits. See `/docs/concepts/consent`.
 - **Sign-out**: call **`reset()`** from `@apex-inc/sdk` (or `window.apex.reset()` on snippet-only sites) in every logout handler. It starts the browser as a fresh anonymous visitor, so a shared computer does not credit the next person's visits to the last one. Without it, Apex still never merges two signed-in people; anonymous visits go to whoever signed in on that browser most recently.
@@ -118,9 +119,41 @@ send_server_event({
   email: "user@example.com",
   country: "US",
   data: { value: 99, currency: "USD" },
-  idempotencyKey: "test-run-001"
+  test_mode: true,
+  idempotency_key: "test-run-001"
 })
 ```
+
+## Contest money: entries in, prizes out
+
+Apex records contest money only from a server key or a connected contest processor. Events from an app or browser count as activity, not money. Use `test_mode: true` for test calls. Never send the examples below as real entries or prizes.
+
+- **An entry.** `contest_entered` with a `value` above 0 books a sale. When players fund the prizes and the operator keeps a fee, send the fee as `fee_amount`: the fee is the revenue. Without it the whole entry is. Either way `value` is **Handle**, what players paid, which is volume and never revenue. Send `contest_id` and `entry_id`: an entry is counted once however often it is sent, and a re-buy is a new `entry_id` with `is_rebuy: true`. A free entry (`value: 0`) books nothing and still counts as an entry.
+- **A prize.** `contest_won` with `funded_by: "operator"` books a **player payout**, which lowers revenue. `"promotion"` is a promotional payout. `"pool"` books nothing: the players' own entries paid for it. A prize that isn't cash (`prize_kind` other than `cash`) books only what it cost, sent as `reward_cost`. Without a cost the win is counted and its cost stays unknown. Give each prize a stable `event_id`.
+- **A deposit.** `wallet_deposited` is the player's own money and is never revenue. Never put it, or `contest_won`, on a Revenue key event.
+- **Net can be below zero.** A player who wins more than they paid has negative Net. Only the conversion and audience values Apex sends to ad platforms are floored at zero.
+- **Attribution.** `get_efforts` splits lifetime Net Handle (buy-ins less refunds) and Net (revenue after refunds and player payouts) for players first known in the period under the chosen credit rule. `get_channel_economics` uses their acquisition channel. Payback is the first month cumulative Net per paying player covers CAC. Prizes won by free players reduce the return, not the payer count. `GET /api/revenue/summary` instead measures money moving during the period and includes `payoutsUsd`, `promoPayoutsUsd`, `handleUsd`, `grossHandleUsd` and `refundedHandleUsd`.
+- **Words.** Prizes are **Player payouts**. Commission is **Partner payouts**. Never a bare "payouts" in a workspace that has both.
+- **Ad platforms.** Paid entry sends are opt-in. With `send_value` enabled and a currency, the purchase value is the pooled `fee_amount` (even zero), otherwise the banked buy-in. Show the owner the preview before starting. A prize is never a purchase.
+
+```
+send_server_event({
+  type: "contest_entered",
+  email: "player@example.com",
+  test_mode: true,
+  event_id: "c42-e7",
+  data: { contest_id: "c42", entry_id: "e7", value: 10, currency: "USD" }
+})
+send_server_event({
+  type: "contest_won",
+  email: "player@example.com",
+  test_mode: true,
+  event_id: "c42-prize-e7",
+  data: { contest_id: "c42", entry_id: "e7", value: 50, currency: "USD", funded_by: "operator", prize_kind: "cash" }
+})
+```
+
+The test calls don't affect revenue. For real entries and prizes, those amounts would give $10 of Handle and -$40 of Net.
 
 ## People Read — `GET /api/v1/people/{id}` (CPPE-008)
 
@@ -147,7 +180,7 @@ Four buckets:
 - **Dev** — Xcode Run, Gradle DEBUG, sideloaded, localhost.
 - **Unclassified** — we could not prove a bucket. This is never Production.
 
-Every environment bills. Client-sent `environment` never makes money Production. On `send_server_event`, `environment: beta` or `dev` keeps the event out of revenue and ad platforms, and `consent: denied` keeps it from being forwarded. Pass `country` (ISO two-letter, from the order's address or the signup request's edge country): a backend sends from its own location, so Apex never guesses one, and under "ask only where the law requires it" a sale or lead with no country is held back from ad platforms. Do not create a second workspace. Name live hosts with `list_workspace_environments` / `set_workspace_environments` (or Foundations) before you trust the Production slice. Unmatched merchant hosts stay Unclassified. To clear the Unclassified Notice, name the host — do not add a second key and do not set `environment: production` on a server purchase to "fix" dollars. See `/docs/mobile/test-vs-production`.
+Every environment bills. Client-sent `environment` never makes money Production. On `send_server_event`, `environment: beta` or `dev` keeps the event out of revenue and ad platforms, and `consent: denied` keeps it from being forwarded. Pass `country` (ISO two-letter, from the order's address or the signup request's edge country): a backend sends from its own location, so Apex never guesses one, and under "ask only where the law requires it" a signup or lead with no country is held back from ad platforms (a sale with no country still goes). Do not create a second workspace. Name live hosts with `list_workspace_environments` / `set_workspace_environments` (or Foundations) before you trust the Production slice. Unmatched merchant hosts stay Unclassified. To clear the Unclassified Notice, name the host — do not add a second key and do not set `environment: production` on a server purchase to "fix" dollars. See `/docs/mobile/test-vs-production`.
 
 Server events may send `environment` / `release_channel`. Missing stays Unclassified. Required for honesty, not required to ingest.
 
@@ -209,4 +242,19 @@ An Apex Link with no tags still credits the people who came through it — recor
 ## Related
 
 - Experiments and variants: **apex-experimentation** skill.
-- Programmatic experiment management: `@apex-inc/sdk` management client (`createManagementClient`) where available. Grouped by surface: `apex.experiments.*`, `apex.links.*`, `apex.keyEvents.*`, `apex.conversions.*`, `apex.adoption.*`, `apex.communications.*`, `apex.mobile.skan.*`.
+- Programmatic experiment management: `@apex-inc/sdk` management client (`createManagementClient`) where available. Grouped by surface: `apex.experiments.*`, `apex.links.*`, `apex.keyEvents.*`, `apex.funnel.*`, `apex.conversions.*`, `apex.adoption.*`, `apex.communications.*`, `apex.mobile.skan.*`.
+
+## Your funnel
+
+Events feed Key Events, and Key Events move each Person or Account through **Your funnel** (`get_funnel_steps`, `list_funnel_templates`). Never edit or accept a funnel without calling `preview_funnel_steps` first and waiting for the owner's explicit yes. Inspect past edits and who moved via `list_funnel_changes`.
+
+Engagement is a separate definition. Check `get_wiring_status` before and after `set_engagement_analytics`. Use the owner's chosen Key Events for `qualifying_key_event_ids` and `activation_key_event_ids`. If Apex leaves one out, say why. Never drop a condition to count more activity.
+
+## Multi-source commerce & product economics
+
+When a workspace connects more than one billing or commerce platform (Shopify, Stripe, QuickBooks):
+
+- Call `get_revenue_sources` first to inspect connected tools, detected overlap vs. separate-stream dollar evidence, QuickBooks Cash/Accrual basis, and per-SKU system-of-record ownership.
+- Use `set_connector_revenue_role` (always preview first, apply only with `confirm: true` after owner approval) to mark a secondary platform as `separate_stream` (e.g. Stripe memberships/wholesale alongside Shopify storefront — overlapping Shopify payments auto-dedupe) or `processor_mirror` (e.g. Stripe as Shopify's payment gateway or QuickBooks as an accounting mirror).
+- Product sync is one-way pull from Shopify/Stripe. Use `list_product_costs` and `get_product_detail` to inspect Total COGS, Gross profit ($), Gross margin (%), price & cost history, buyers, and refunds. Direct current Shopify cost updates to Shopify Admin; use `set_product_cost` for Stripe SKUs (Stripe has no COGS field), off-platform SKUs, or historical effective-dated overrides.
+- Prefer the order's actual `unit_cost`. Ask for cost per unit, never a guess. A standing cost fills gaps only. Don't backdate `effective_from` without evidence of the earlier price.

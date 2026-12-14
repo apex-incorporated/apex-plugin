@@ -133,29 +133,29 @@ For agent-driven testing through MCP, use the **`send_server_event`** tool — s
 
 ### Credit a partner for a self-serve signup
 
-When a visitor arrives from an affiliate link (`?utm_source=affiliate&utm_campaign=<handle>`) and signs up on your site, the Apex snippet automatically stitches the referral to the resulting Contact. The conversion auto-credits on the next purchase event (MMP-096 wiring).
+Use the partner's own Apex Link or code for the intended program. A partner can have several agreements. Don't infer the agreement from a handle or invent campaign tags. A sale needs qualifying terms and unambiguous credit.
 
-No SDK calls needed for basic attribution. Use `list_partner_program_members(programId)` to see who's actually earning.
+Use `list_partner_program_members({ program_id })` to see who's earning. If `invite_partner` reports overlap, show the programs before asking for confirmation. Only pass the returned `confirm_overlap` after the owner's explicit approval. A queued email isn't confirmed delivery.
 
 ### Run a manual-approval program + vet applicants in a script
 
 ```typescript
-import { createManagementClient } from "@apex-inc/sdk/management";
-const apex = createManagementClient({ workspaceKey, apiKey });
+import { createManagementClient } from "@apex-inc/sdk";
+const apex = createManagementClient({ workspaceKey, apiKey, apiUrl: "https://app.apex.inc" });
 
-// Create the program
-const program = await apex.createProgram({
+// Draft the program. Activate only after the owner approves the terms.
+const { program } = await apex.createProgram({
   name: "Vetted Partners",
+  status: "paused",
   vertical: "saas",
   commissionStructure: { type: "revshare", percentage: 25, appliesTo: "subscription" },
   visibility: "public",
   approvalMode: "manual", // every applicant needs review
 });
 
-// ...applicants land in /admin/partners/applications for human review.
-// The SDK doesn't wrap the approval flow — that's an admin-auth path.
-// But merchants can monitor who's joined:
-const members = await apex.listProgramMembers(program.id);
+// Review applications in the Partner Network dashboard after activation.
+const { programs } = await apex.listPrograms();
+const { members, program: offer } = await apex.listProgramMembers(program.id);
 ```
 
 ### Batch-approve the week's partner sales
@@ -164,16 +164,19 @@ const members = await apex.listProgramMembers(program.id);
 const queue = await apex.listPendingPayouts();
 const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
 const lastWeek = queue.awaitingApproval.items.filter(c => Date.parse(c.occurredAt) >= weekAgo);
-const result = await apex.approvePayouts(lastWeek.map(c => c.id));
-console.log(`Approved ${result.approved.length}, skipped ${result.skipped.length}`);
+const fee = queue.awaitingApproval.fee;
+if (!fee) throw new Error("Refresh the queue before approving.");
+// Show lastWeek and the fee. Only call this after the owner approves the selection.
+const approveReviewed = (selectedIds: string[]) => apex.approvePayouts(selectedIds, fee);
 ```
 
-**Approving does not fire Stripe transfers.** The next `run-payouts` cron cycle (per your `autoPayoutPolicy`) batches + fires. Design reason: reserve holdback window (90 days for NEW partners) has to elapse before transfer.
+Approval locks the processing rate and starts the hold (full commission for 30 days by default). It doesn't transfer money. In the editor, show `list_pending_payouts` → `awaitingApproval.fee` and pass the approved values to `approve_payouts` as `expected_fee: { bps, flat_usd }`. On `fee_changed`, refresh and ask again. Report failed and skipped commissions separately. Pay now reviews all workspaces in the organization.
 
 ### Give an enterprise partner a custom rate
 
 ```typescript
 await apex.updateMembershipRate("prof_acme", {
+  programId: program.id, event: "subscription",
   commissionStructure: { type: "revshare", percentage: 35, appliesTo: "subscription" },
   reason: "Enterprise negotiation - Q4 contract",
 });
@@ -223,6 +226,14 @@ Use Gradle `buildConfigField` to inject the channel per build variant so the val
 ### Billing implications
 
 Every environment bills — Dev, Beta, Production, and Unclassified. The monthly-reset free tier is the relief valve, not an environment exemption. `testMode` is a dry-run flag, not a free TestFlight bucket.
+
+### QA and test-event hygiene
+
+Mark QA leads and smoke tests at ingest so they never enter production funnels, key events, or ad platform sends:
+
+- **Client / snippet / mobile SDK**: turn on test mode (`Apex.setTestMode({ enabled: true })`) or pass `testMode: true` on `POST /api/events`.
+- **Server Events API (`POST /api/v1/events`)**: pass `testMode: true` (or `test: true` / `is_test: true`) in the body or send header `x-apex-test: true`. From MCP, call `send_server_event` with `test_mode: true`.
+- **Retroactive cleanup**: if QA traffic already landed in production, inspect the IDs via `apex_recent_events` (or Debug Events) and call `mark_events_as_test({ event_ids: [...], mode: "test" })` (or `mode: "delete"`), `apex.events.markAsTest(eventIds)`, or `POST /api/events/mark-test`. Apex moves them out of live views, reconciles affected profiles' key-event stamps, and cleans the S3/Athena archive in the background.
 
 Naming a site reclassifies events from that hostname immediately. Stored identity is not rewritten. Do not set `environment: production` to "fix" Unclassified money.
 
@@ -501,6 +512,28 @@ Before adding a tracked event (like `donation_made`, `deposit_made`, `deal_won`,
 1. Call `get_revenue_sources` to see which billing or CRM tools (Stripe, Shopify, QuickBooks, HubSpot) are connected and which source is counting as primary right now.
 2. Connected billing tools (Stripe, Shopify, QuickBooks) stay primary over tracked server/browser events by default (`revenue_stream: "dedupe_with_billing"`), so adding a tracked event never silently replaces or double-counts billing.
 3. Only set `revenue_stream: "additive"` on a source if those dollars never pass through the connected billing tool (for example, offline wire deals or cash/check donations alongside Stripe). Always pass a stable `order_id`, `invoice_id`, `deal_id`, `donation_id`, or `deposit_id` so exact deduplication protects against accidental overlap.
-4. For `deposit_made`, ask first whether deposits are earned revenue or user wallet balances; wallet funds belong on their own non-revenue key event.
+4. In Gaming & Contests, never propose a deposit as Revenue. Send `wallet_deposited` from the server instead of `deposit_made`. Use `contest_entered` with `value > 0` for a paid entry and `play_started` / `play_submitted` for attempts, not `game_started` / `game_completed`. Outside Gaming, confirm the business keeps a `deposit_made` as earned income before counting it.
 5. To switch which source is the workspace's primary revenue source of truth, call `set_revenue_source_of_truth` without `confirm` first to preview the restatement impact, show the owner the before/after totals, and only call again with `confirm: true` after they agree.
 
+## Recipe: Build a campaign journey (Seen to Bought)
+
+A campaign in Apex shows every step a person takes through it — posts and ads (`Seen`), Apex Links (`Clicked`), landing pages (`Landed`), key events (`Acted`), follow-up Adaptive Journeys (`Followed up`), and revenue (`Bought`) — plus a strictly non-increasing person funnel with cost, earnings, lifetime payback, and ranked Next Moves.
+
+1. Create the campaign and link any ad platform campaigns (`create_apex_campaign`, `add_apex_campaign_member`). Unlink an ad campaign anytime with `remove_apex_campaign_member`, or remove the grouping with `delete_apex_campaign` (underlying ads and links stay untouched).
+2. Create one Apex Link per placement pointing at the landing page (`create_apex_links_for_content` or `create_apex_link`). Apex automatically infers those landing pages into `Landed`.
+3. Browse the site's seen pages with `list_site_pages({ search: "pricing" })` and pin any extra page, key event, or custom stage with `update_campaign_journey({ campaign_id, edits: [{ op: "add_piece", stage_id: "landed", piece: { type: "page", id: "example.com/spring" } }] })`.
+4. Read the full derived journey (with any live page, ad, or message tests attached beside their pieces) using `get_campaign_journey({ campaign_id })`. Pull native Meta Ads A/B tests and Google Ads experiments on demand with `sync_campaign_platform_tests({ campaign_id })` (Apex also syncs them automatically during daily ad syncs). Read a test's result from its `call`: say "winner" only when `call.state` is `winner`. `leading` is the side that is ahead while the test still runs, with its chance to win, and is not a winner. A test Apex has no numbers for (one that runs inside Meta or Google) reads `running` or `ended`, so say Apex can't tell who won it. Each test's `arms` lists every version with only the numbers Apex counted for it: a version with no count has none, so never work one out from `trafficPercent`. A follow-up or a letter piece carries `message` (`commId`, `commVersion`, `variantKey`): the message it sends, which `get_communication` reads.
+5. Follow up with people brought by the campaign in one call using `create_campaign_follow_up_journey({ campaign_id })` — it creates a `brought_by_campaign` segment, drafts a starter email, wires Trigger → Wait 1 day → Send → Exit with goal and churn auto-exits, and returns a `review_url` for the owner to review before publishing. (For custom multi-branch journeys, create the segment with `{ kind: "brought_by_campaign", campaign_id }` via `create_segment` and wire the journey manually. Historical backfills join segments quietly and respect Who Counts as New so they never fire surprise emails.)
+6. Read the full campaign picture with `get_campaign_funnel({ campaign_id, start, end })` — including deduplicated reach, step timing, Churn & Reactivation, cost (ads + manual + partner commissions), revenue, gross profit, cohort LTV/LTGP, CAC payback curve & days, per-piece live metrics, cohort slices, sample person traces, inline health warnings, top-3 ranked Next Moves, and daily replay frames. Pass `compare: "previous_period"` for period-over-period comparison or `compare_campaign_id` to compare two campaigns side by side. On an ad, `verdict` says what was measured next to the campaign's other ads (`lowest_cost_per_customer`, `highest_cost_per_customer` or `highest_click_rate`) and `verdictReason` gives the figures. No test ran between the ads, so never call an ad a winner from it.
+
+## Recipe: Your funnel (read, preview, accept, edit, audit)
+
+A workspace has one funnel (`funnel_id: "main"`). Steps say where a Person or Account stands; key events are the moments that move someone into a step, into **They left**, or stay **Counted, not a step**. Always read before you change, preview before you save, and never accept or save a funnel without the owner's explicit yes.
+
+1. **Show my funnel**: call `get_funnel_steps`. Read each step's one-sentence `definition` and its key events before wiring any event to a step. If `applying` is present, report progress and wait before saving another edit.
+2. **Start from a starting funnel**: call `list_funnel_templates` to see all eleven starting funnels and which ones are offered for the workspace's growth model. Call `get_funnel_steps({ template_id })` to inspect a specific proposal and what is `not_set_up` yet.
+3. **Add or edit steps (preview first)**: call `preview_funnel_steps({ steps, goal_step_id, left_key_event_ids })`. It moves no one and returns `preview_id` (valid 15 minutes), `people_moving`, step-to-step moves with sample people, and `segments_using_steps`. Show this preview to the owner and link them to `/dashboard/key-events?tab=funnel`.
+4. **Accept or save after owner approval**: call `accept_funnel_proposal({ preview_id, confirm_people_moving, ... })` for the first accept, or `save_funnel_steps({ expected_version, preview_id, confirm_people_moving, ... })` for later edits. Rename or definition-only edits move zero people and need no preview. A refused save changes nothing.
+5. **Why did this number change?**: call `list_funnel_changes` to inspect the **Funnel changed** log (who changed it, confirmed vs. moved counts, anyone left behind), or pass `change_id` to list the exact people moved by that change.
+6. **Judge a campaign on a different step**: call `update_campaign_journey({ campaign_id, goal_step_id, hidden_step_ids })`. The goal step cannot be hidden, and hiding a step only hides it on that campaign.
+7. **See which campaigns a person entered**: call `get_person({ person_id })` to read their `funnelPosition` and their `campaigns` trail (including arrival link/page, steps reached with dates, and tests shown).

@@ -35,9 +35,18 @@ Belief → Hypothesis → Prediction → Experiment → Outcome → Updated Beli
 | `get_efforts` | "Which campaign, ad or link brings my key events?" — the Attribution table at any grain, under the workspace's credit rule or another; `people_of` pages through who a row brought |
 | `list_key_events` | "What does each key event count?" — the funnel in order, the goal, and which form or named event each one counts |
 | `set_campaign_steps` | A campaign judged on its own steps (registered, attended, booked) instead of the goal |
+| `get_campaign_journey` | Read a campaign as the customer's journey (Seen → Clicked → Landed → Acted → Followed up → Bought) with attached tests and separate Churn / Reactivation |
+| `update_campaign_journey` | Add/rename/remove/reorder stages or add/hide/move pieces on a campaign's journey |
+| `get_campaign_funnel` | Strictly non-increasing funnel for the people a campaign brought, plus cost (ads + manual + partner commissions), earnings, cohort LTV/LTGP, CAC payback, per-piece metrics (an ad's `verdict` is what was measured next to the other ads, never a winner), sample traces, Next Moves, replay frames, and period or campaign-vs-campaign compare |
+| `create_campaign_follow_up_journey` | One-call pre-wired draft lifecycle Adaptive Journey for people brought by a campaign (`brought_by_campaign` segment + draft email + goal & churn auto-exits); returns a review link before publishing |
+| `sync_campaign_platform_tests` | Import native Meta Ads A/B tests and Google Ads experiments into a campaign's Seen stage on demand (also runs automatically during daily ad syncs) |
+| `remove_apex_campaign_member` / `delete_apex_campaign` | Unlink an ad platform campaign from an Apex Campaign or remove the campaign grouping (underlying ads and links stay untouched) |
+| `list_site_pages` | Real pages seen on the site with titles and preview images, for picking a campaign landing page |
 | `get_channel_economics` | "Where should my next dollar go?" — GM-adjusted LTV:CAC, payback, and CAC per acquisition channel, split acquisition vs leverage |
 | `get_growth_reality` | "Is our growth real?" — per-goal lift vs the do-nothing global holdout, with 95% CIs |
 | `create_experiment` (`surface: "paid_channel"`) + `attach_ad_exclusion` + `verify_ad_exclusion` | "Do these ads cause installs?": an Ad holdout on Meta ad sets or Google campaigns; the causal read for a paid channel. On Meta, Apex puts the list on the ad sets itself after the owner has seen the before/after. On Google, the owner adds it as a campaign exclusion and Apex checks it |
+| `get_belief_spec` / `list_belief_library` / `adopt_belief` | Browse the canonical Belief Spec ontology and adopt wiring-ready canonical beliefs as untested |
+| `link_beliefs` / `unlink_beliefs` / `reconcile_belief` | Manage typed cycle-checked belief edges (`refines`, `contradicts`, `competes_with`, `requires`, `relates_to`, `follow_up_of`) and classify custom beliefs with explicit uncertainty |
 | `list_belief_suggestions` + `accept_belief_suggestion` | "What did that test teach us?" — a settled experiment worth writing down as one belief. Statistical gate only; the owner edits the sentence, Apex keeps the numbers |
 
 ## MCP resources
@@ -78,7 +87,7 @@ Apex has two distinct scores. Don't conflate them.
 
 ### Scoring rules (what this workspace says makes a good lead)
 
-The person score splits 100 points across five dimensions (intent, icp_fit, account, engagement, risk). Built-in signals fill each dimension; the workspace's own **rules** add to it. Set both with `set_scoring_weights({ weights, rules })`; it saves a new model, makes it active and re-scores everyone. Omitting `rules` keeps the active ones; `rules: []` removes them. `get_scoring_model` shows what is active.
+The person score splits 100 points across five dimensions (intent, icp_fit, account, engagement, risk). Built-in signals fill each dimension; the workspace's own **rules** add to it. Set both with `set_scoring_weights({ weights, rules })`; it saves a new model, makes it active and re-scores everyone. Omitting `rules` keeps the active ones; `rules: []` removes them. Omitting `bucket_thresholds` keeps the workspace's cutoffs; the owner sets those on the Scoring page, so pass them only when they ask to move one. `get_scoring_model` shows what is active.
 
 A rule is one thing a person did or said, worth points in one dimension:
 
@@ -148,16 +157,15 @@ Response: `{ data: { scope, moves }, error, metadata }`. Each move has
 `opportunity`), `headline`, `detail`, `href`, `cta`, and for a budget move
 Apex is holding back, `whatWouldChange`. If `metadata.partial` is true, a
 source in `metadata.failed_sources` couldn't be read, or an insight check in
-`metadata.failed_checks` (`stale_syncs`, `scoring_drift`, `next_experiment`,
-`targets`) failed while the rest answered: name what's missing, never "nothing
-to do".
+`metadata.failed_checks` (`stale_syncs`, `next_experiment`, `targets`) failed
+while the rest answered: name what's missing, never "nothing to do".
 
 Where the moves come from:
 
 - **channel**: a connection to fix, a channel losing money, a channel worth
   scaling, a tracked channel worth connecting, a partner program not yet on.
-- **insight**: stale or never-synced integrations, scoring drift, the next
-  experiment to run, targets nearly hit.
+- **insight**: stale or never-synced integrations, the next experiment to
+  run, targets nearly hit.
 - **observation**: the nightly ad checks (fatigue, low engagement ranking,
   video drop-off, costs above similar ads), told as one verdict per ad when two
   agree. Covers Meta, Google, LinkedIn and TikTok ads.
@@ -246,6 +254,9 @@ lane rates, not the network's claimed conversions; nothing counts until
 ## Common mistakes
 
 - Treating beliefs as static — they should update with every experiment outcome
+- Conflating direct evidence with indirect child evidence (`bounded_heuristic_v1` indirect summaries never independently validate a parent principle)
+- Ignoring guardrail tradeoffs on a conversion win (`commercialDesirability: "tradeoff_guardrail_harm"` is scientifically valid evidence that should not be shipped blindly)
+- Skipping `list_belief_library` / `reconcile_belief` before minting a custom belief
 - Skipping predictions before experiments — loses calibration signal
 - Looking at individual experiment results without connecting to the belief tree
 - Ignoring calibration bias — overconfident teams run experiments that are too small
@@ -277,3 +288,7 @@ Honesty rules baked into every tool: metrics with unwired inputs come
 back as unwired hints (never zeros), rates follow small-n rules, low-
 volume slices are privacy-suppressed, and marketplace GMV never counts
 as the operator's revenue (the take — `fee_amount` — does).
+
+## Your funnel
+
+Read the workspace's funnel steps with `get_funnel_steps` before interpreting funnel drop-offs or proposing experiments. Each step carries a one-sentence `definition` and the key events that reach it. Always call `preview_funnel_steps` and get the owner's explicit yes before calling `save_funnel_steps` or `accept_funnel_proposal`. If a metric jumped or shifted after a funnel edit, check `list_funnel_changes` (`Funnel changed` moves are kept apart from real reaches and never credited to a campaign).

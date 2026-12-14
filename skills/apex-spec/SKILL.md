@@ -93,18 +93,77 @@ find where each business truth already lives and instrument it there.
   their business, GOVERN it instead of leaving it loose: propose a
   schema from the observed payloads (`get_schema`) + the codebase,
   confirm with the merchant, then call `define_event` (snake_case name,
-  typed fields, scope). A governed event behaves like a canonical one —
+  typed fields, scope). A governed event behaves like a canonical one:
   trigger/goal-selectable, token-resolvable, validated, versioned
-  (SchemaVer). It can never shadow a canonical Spec name.
+  (SchemaVer), and its declared scalar fields automatically surface on
+  each Customer's Activity timeline (with inline brand logos for
+  recognized IDEs and integrations). It can never shadow a canonical
+  Spec name.
 - Revenue events MUST carry `value` + `currency`, and a stable
   external id when one exists (order id, invoice id) — dedupe depends
   on it.
-- Do **not** invent one event per button. In-product chrome (named
-  buttons, widget close/minimize/move, nav picks) is `ui_action` with
-  `action` + `name` + optional `location`. Outcomes stay semantic:
-  `integration_selected`, `setup_step_continued`, `integration_connected`.
-  `click` is the snippet's outbound-link auto-event; do not use it for
-  dashboard buttons.
+- Do **not** invent one event per button or widget. Use the canonical
+  Apex Spec 1.8.0 behavioral events with structured properties so every
+  action reads as plain English on Live Activity and Person Timelines:
+  - **Automatic web capture (zero code, default on in `apex.js`)**:
+    `scroll_milestone_reached` (`25/50/75/100`), `form_started`,
+    `outbound_link_clicked`, `file_downloaded`, `content_copied` (length
+    only, never copied text), `page_left`, and `web_vitals_measured`.
+    Add `data-apex-section="<id>"` to any section for automatic
+    `section_viewed`, or `data-apex-event="<name>"` on clickable controls
+    for zero-JS declarative tracking.
+  - **Marketing & demo intent (`marketing_intent` pack)**: `cta_clicked`,
+    `demo_interacted`, `pricing_interacted`, `comparison_viewed`,
+    `faq_toggled`, `section_viewed`.
+  - **Product UI & workspace chrome (`product_ui_depth` pack)**:
+    `navigation_clicked`, `menu_opened`, `filter_applied`, `sort_changed`,
+    `date_range_changed`, `tab_switched`, `modal_opened`, `modal_closed`,
+    `drawer_opened`, `drawer_closed`, `theme_changed`,
+    `notifications_opened`, `notification_clicked`,
+    `notifications_marked_read`, `notifications_cleared`, `banner_clicked`,
+    `banner_dismissed`, `setting_updated`, `data_exported`,
+    `entity_viewed`, `environment_switched`.
+  - **Dashboard & widget customization (`dashboard_widgets` pack)**:
+    `widget_moved`, `widget_resized`, `widget_added`, `widget_closed`,
+    `widget_expanded`, `widget_collapsed`, `widget_interacted`.
+  - **Storefront browse & media (`commerce_browse` + `video_and_support`)**:
+    `product_selected`, `product_option_selected`, `product_media_viewed`,
+    `promotion_viewed`, `search_results_viewed`, `video_started`,
+    `video_progressed`, `video_completed`, `support_chat_started`,
+    `support_chat_ended`.
+  - Use `ui_action` only as a catch-all when no specific canonical event
+    fits, and prefer `outbound_link_clicked` over legacy `click`.
+
+## Maintainability: typed event wrapper + editor rule
+
+When wiring a codebase (especially a SaaS app or multi-page marketing site),
+do **not** scatter raw `apex.track("...", { ... })` strings across components.
+Instead:
+
+1. Call `get_event_spec({ vertical, site_kind, surface })` (or a specific
+   `pack`) so you scan against the workspace's exact packs.
+2. Create ONE thin typed helper module in the merchant's repo (for example
+   `src/lib/analytics/apex-events.ts`) exporting small typed functions
+   (`trackNavigationClick`, `trackFilterApplied`, `trackWidgetResized`,
+   `trackCtaClicked`, `trackDemoInteracted`, etc.) that validate shapes and
+   delegate to `apex.track(...)` / `Apex.track(...)`.
+3. Add a short project rule (`.cursor/rules/apex-event-registry.mdc` or
+   matching editor rule) instructing future edits to wire every new button,
+   modal, drawer, filter, tab, widget, or form through that registry using
+   canonical Apex Spec names.
+4. Run `get_wiring_status` after exercising the flows and verify the
+   **Behavioral pack coverage** section shows every expected pack lighting up.
+
+## Migrating from GA4, Segment, Amplitude, or Mixpanel
+
+Common competitor spellings resolve cleanly through built-in Apex Spec aliases
+(`form_start -> form_started`, `file_download -> file_downloaded`,
+`video_start -> video_started`, `video_progress -> video_progressed`,
+`video_complete -> video_completed`, `view_promotion -> promotion_viewed`,
+`select_item -> product_selected`, `view_search_results -> search_results_viewed`,
+`purchase -> order_placed`, `tutorial_complete -> onboarding_completed`,
+`trial_ended -> trial_expired`). Always author new calls with the canonical
+`thing_past_verb` Apex Spec name.
 
 ## Vertical event sets (Vertical Widget Packs, 2026-07)
 
@@ -151,3 +210,51 @@ Scan-first additions per vertical — wire where the truth lives:
   `store_name`, `seller_id`, `payout_method` (ENUM
   stripe|paypal|bank_transfer|other — never instrument details).
   Roles are event-derived and append-only; dual-hat users carry both.
+- **Gaming & contests** (skill gaming, real-money tournaments, fantasy,
+  sweepstakes, venue contests; Apex Spec 1.7.0). Money moves both ways
+  here: a player pays an entry and can win a prize, and revenue is what
+  the operator keeps. Use the gaming events below instead of the commerce
+  event `deposit_made` and the ordinary game events `game_started` and
+  `game_completed`. Keep earlier events on record. Don't send both names.
+  - Identity: `kyc_started` (app), `kyc_verified` (SERVER, once per
+    player).
+  - Wallet: `wallet_deposited` (SERVER, `value` + `currency`). A deposit
+    is the player's own money. It is never revenue: do not put it on a
+    Revenue key event.
+  - Entries: `contest_entered` with `contest_id`, `entry_id` and `value`
+    (what the player paid; send 0 for a free entry). A buy-back is a NEW
+    entry with its own `entry_id` and `is_rebuy: true`. When players fund
+    the prizes and the operator keeps a fee, send the fee as
+    `fee_amount`: the fee is the revenue and `value` is volume. Send
+    anything paid from the SERVER.
+  - Attempts: `play_started` and `play_submitted` (app, `play_id` on
+    submit), then `play_verified` when the attempt is accepted or
+    `play_rejected` when it is refused (`reason` required, `rejected_by`
+    review|automatic). Submitted and verified are two moments: only
+    `play_verified` is the player's activation.
+  - Results: `contest_completed` once per participant (`rank`, `score`)
+    and `contest_won` per prize (SERVER; `value`, `funded_by`
+    operator|promotion|pool, `prize_kind`: `cash` for money, and for any
+    other prize send what it cost as `reward_cost`). Only a prize the
+    operator paid for lowers revenue.
+  - Self-exclusion: `player_self_excluded` or identify with `self_excluded: true`
+    stops marketing and ad targeting, not required notices. `until` is informational.
+    Only an explicit workspace-admin action or `player_reinstated` from the
+    shop's verified server ends the break. Don't infer a return from a false trait.
+  Never send `contest_entered` or `contest_won` from an app or a browser
+  and expect money: they count as money only from the workspace's server
+  key or a connected contest processor.
+  Key events Apex names for these (each a noun for the moment): "Verified
+  identity" (`kyc_verified`, sign-up), "Contest entry" (`contest_entered`,
+  engagement), "Verified play" (`play_verified`, activation), "Finished
+  contest" (`contest_completed`, completion), "Contest win" (`contest_won`,
+  retention), "Identity check" (`kyc_started`, engagement). The
+  usual main goal is "Paid entry": `create_key_event` with `category:
+  "purchase"` and `sources: [{ type: "custom_event", event_name:
+  "contest_entered", where: [{ field_path: "value", operator: "gt",
+  value: 0 }] }]`. A key event that hears `contest_won` can never mean a
+  purchase, and Apex refuses to send one to an ad platform as a purchase.
+
+## Your funnel
+
+Before wiring an event to a funnel step, call `get_funnel_steps` (or `list_funnel_templates` while proposed) and read each step's one-sentence `definition` alongside the Apex Spec event description. Key events move a person forward along steps, into **They left**, or stay **Counted, not a step**. Always run `preview_funnel_steps` and wait for the owner's yes before accepting or saving a funnel change.

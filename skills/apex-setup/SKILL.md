@@ -12,6 +12,7 @@ Three rules hold the whole way:
 - **No tool marks a step done.** Steps finish when the real thing happens: the name is saved, events arrive, the domain verifies. If a step looks stuck, the thing it waits on has not happened.
 - **The owner's "no" is theirs.** Record a skip or decline only after they say so, in their words.
 - **Every setup reply names the workspace it wrote to** (`workspace`). If it is not this repo's workspace, stop and switch before the next write.
+- **Compact mode:** If your client lists only core tools plus `find_apex_tools`, look up any tool named below with `find_apex_tools({ names: ["..."] })` and run it through `call_apex_read` or `call_apex_write`.
 
 The same steps run as the `/setup-apex` prompt.
 
@@ -24,11 +25,22 @@ Read .apex/workspace.json. If it exists, switch_workspace to its workspace_key. 
 ## 3. Name the workspace from the repo
 If get_setup_state shows first-run incomplete, name the merchant before inventing events. Read the repo (package name, README, site config) and propose the organization name, workspace name, what the organization does, how people convert, and the website. Confirm with the owner, then save with update_organization and update_workspace. Set site_install to codebase when you install from this repo.
 
+For paid contests, `update_workspace` accepts `restricted_paid_regions` (the complete list of ISO 3166-2 codes). Confirm the list with the operator, never guess it. Edits take priority over the processor per region. Filter every route into a paid offer with `paid_eligible` equal to boolean `true`. Apex uses verified identity (`kyc_verified` from a server or processor) and the last region at identification. A server identify or authenticated import can override that with an explicit boolean, never a browser. The filter selects a segment, not a universal send block. Review `paid_eligibility` warnings from `publish_journey` with the owner.
+
+For Gaming & Contests workspaces:
+- **Browser-only owner confirmations:** An organization owner must accept the Gaming & Contests Addendum in Apex in a browser before switching a workspace to Gaming & Contests (or connecting a contest processor), and must confirm each advertising platform's approval to advertise real-money contests in Apex before conversions or audiences turn on. Never try to confirm either via MCP or an API key.
+- **Funnel:** `list_funnel_templates` includes `competitive-gaming` (Installed, Signed up, Verified, Entered play, Activated, Paid player as main goal, Regular player; 30-day quiet exit; Wallet deposit and Contest win counted beside the funnel). Preview with `preview_funnel_steps` before asking the owner to accept.
+- **Starter segments & journeys:** Gaming workspaces get six vertical-scoped starter segments (identity pending, verified not played, playing free and eligible for paid play, winners, paid not yet winners, quiet 30 days) and five journey templates (`gaming-kyc-nudge`, `gaming-first-contest`, `gaming-free-to-paid`, `gaming-winner-momentum`, `gaming-winback-30d`). Paid-play pitches must filter on `paid_eligible` equal to boolean `true` and must never target losses. Always keep journeys in draft until the owner reviews them on the Apex canvas and says yes.
+
 ## 4. Install and wire events
 Install the SDK or snippet the checklist names. Read get_event_spec before writing track calls, scan the code for what the site actually does, and report it with propose_wiring_plan. Wire those events. Do not invent event names to make a step look done. Then watch them arrive with apex_recent_events and get_wiring_status before moving on.
 
 ## 5. Pick what counts as a conversion
 Ask the owner which event is the sale, signup, or lead that matters. Save it with create_conversion and set_primary_conversion. That makes it the workspace's main goal, the one Home and Attribution count.
+
+For Engagement, read `get_wiring_status` first. Show the owner what counts as active, what counts as activation and which Key Events are left out. Use `list_key_events` to get the real IDs. Only after the owner agrees, pass the selected `qualifying_key_event_ids` and `activation_key_event_ids` to `set_engagement_analytics`. Read `get_wiring_status` again. A saved selection isn't proof it's counted: if the reply says conditioned Key Events are left out, explain that. Never replace a condition with its bare event name.
+
+In Gaming, a wallet deposit isn't a sale or a paid entry, even when the app calls it `deposit_made`. Ask for the server's actual entry and prize events. Don't treat client reports as verified money.
 
 ## 6. Work the checklist
 Call get_setup_state after every write and work the next step with the tool it names. When the owner says a step or area is not for them, record it with skip_setup_step or decline_setup_area, in their words. Never record one to make progress look finished. No tool marks a step done; steps finish when the real thing happens.
@@ -50,14 +62,25 @@ Visual drafts stay in the editor instead of forcing a browser hop — and nothin
 ## Things that look done and are not
 
 - Name Production (and optional Beta) sites with `list_workspace_environments` / `set_workspace_environments` before you trust the Production numbers.
-- The owner's own visits count as people until `set_team_traffic` runs. Call it once during setup; it adds the address the editor is on. On a cloud machine, pass `add_my_address: false` and give the owner the team link it returns.
+- The owner's own visits count as people until `set_team_traffic` runs. Call it once during setup; it adds the address the editor is on. On a cloud machine, pass `add_my_address: false` and give the owner the team link it returns. For synthetic QA tests, Playwright suites, and monitoring canaries, pass `exclude_id_patterns` (wildcards like `*@mail.grokbot.com`, `*+qa*@example.com`, or `qa_*`) on `set_team_traffic` so test accounts are stamped as team traffic at ingest and kept out of Funnel, Engagement, Live Leads, Contacts, and ad sends without blocking the owner's own IP.
+- `apex.js` automatically captures scroll milestones (25/50/75/100%), public form starts, outbound links, file downloads, copy metadata (never copied text), page exits, and Core Web Vitals once installed. Adjust any switch with `set_snippet_capture`. After wiring core outcomes and behavioral packs (`get_event_spec({ vertical, site_kind, surface })`), verify the **Behavioral pack coverage** section in `get_wiring_status`.
 - Consent answers (`set_consent_posture`) are not a tap on the live site. The owner still taps Allow there.
 - Saving consent answers does not finish the consent step. Whether Apex may send people to ad networks is the owner's own sign-off. Give them the link `set_consent_posture` returns.
 - Experiment guardrails finish when the files are in the repo. Write them, have the owner read them, then call `record_guardrail_files` with the repo root.
 - A GitHub install can come back waiting for approval. An owner of that account has to approve the Apex app first. Run `start_integration_install` again after they do.
 - Sender-domain records issued are not verified. Poll `get_sender_domain` until it is.
+- Check `get_sender_domain` first. A verified domain still needs a From address for this workspace. Ask the owner, save it with `set_sender_identity`, then confirm `sender_identity.using_own_domain: true`. A paused domain can't send.
+- For a first-party domain ("Count Safari Private visitors"), start with `get_first_party_domain`. Only set a new host with the owner's approval. `set_first_party_domain` returns the validation records. After the owner adds them, `check_first_party_domain` returns the connecting record. Leave both in DNS. `active` means the domain is ready, not that the website uses it. Never install on an expired certificate or restart a failed setup automatically. After checking live tests, replace the old tag with `install_tag` exactly as given. Don't add a second tag. After deployment, look for `website_seen_at` from a real production page view. Only then is setup complete.
 - A `[test]` line in `apex_recent_events` is a test send: yours from `apex_test_event`, or an app or site with test mode on. It does not prove the site or app is installed. Wait for a line without the tag.
 - Legal acknowledgements stay on the page `start_integration_install` opens. You cannot click the ad consoles or the DNS registrar for them.
+
+## Mobile push notifications (iOS & Android)
+
+When setting up or debugging mobile push in a Capacitor / mobile repo, do the checks yourself instead of handing the developer a manual checklist:
+
+1. **Check the SDK + iOS bridge in the repo first:** verify `@apex-inc/capacitor-plugin >= 2.12.2` (runs automatic Capacitor token capture and stamps build numbers), verify `AppDelegate.swift` forwards `didRegisterForRemoteNotificationsWithDeviceToken` to `Notification.Name.capacitorDidRegisterForRemoteNotifications` (or `ApexCapacitor.didRegisterForRemoteNotifications`), and verify the app calls `registerForPushNotifications()` + `Apex.identify(...)` on login.
+2. **Store keys with `set_push_credentials`:** pass `environment: "production"` (default — covers both App Store and TestFlight, plus Xcode when using a Team-scoped Sandbox & Production key), plus an optional `environment: "sandbox"` call if the team uses Apple's separate Sandbox / Topic-specific key for Xcode debug. `key_id` is auto-parsed from `AuthKey_<ID>.p8` and `team_id` + `bundle_id` inherit from existing mobile config.
+3. **Validate per environment with `get_push_status` and `send_test_push`:** call `get_push_status` to check keys, registered devices per build channel (`TestFlight`, `Xcode`, `App Store`), and any automatic 0-token diagnosis. Once the developer opens the build on a phone with notifications allowed, validate delivery directly with `send_test_push({ environment: "beta" })` (TestFlight) and `send_test_push({ environment: "dev" })` (Xcode) without touching App Store users.
 
 ## The repo binding file
 

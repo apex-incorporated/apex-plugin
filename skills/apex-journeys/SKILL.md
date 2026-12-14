@@ -29,6 +29,8 @@ The single hardest thing about journeys is **knowing when to stop**. The vast ma
 | `set_journey_trigger` | What starts the journey: one event (`event_name`), or reaching a key event (`key_event_id`). A key event start counts every event that reaches it, from publish on; people found later in their history never start it. |
 | `set_journey_goal` | Set what the journey aims at: a key event (`key_event_id`, preferred) or one event (`event_name`), reached within `window_days` (default 14). Calibrated impact and the tests inside the journey are judged on it. See apex-integration-cookbook → "Nurture leads until they qualify". |
 | `add_journey_branch` | Split the flow on one condition and send a different letter to each side. The condition is an attribute, an event (fired / not fired in a window), a key event (`key_event_reached` / `key_event_not_reached` with `key_event_id`, optional `window_days` and `scope: "account"`), or how they responded to the letter the journey just sent (`letter_opened` / `letter_clicked`, waiting `wait_days`, default 3). |
+| `get_journey_funnel_coverage` | The funnel, which gaps have a journey, and every goal overlap: two things aiming at the same goal. Read it before creating a journey or a Milestone. |
+| `publish_journey` | Dry-run first. It names any goal overlap and will not publish over one until the owner says to run both (`confirm_goal_overlap`). |
 | `audit_journey_exits` | Sweep across all published marketing journeys and find ones missing purchase exits. Run this proactively when a user mentions journeys, cart recovery, or marketing programs. |
 | `get_contact_cart` | Inspect a contact's current cart state to debug cart-recovery journeys or branch.condition evaluations. |
 
@@ -86,6 +88,67 @@ add_journey_branch({ journey_id, after_step_id: "<the welcome send>",
 Even if the stream-based exit matcher misses an event (race conditions are rare but possible), every `send_*` step re-checks exit rules immediately before firing. This is the guarantee Apex makes to its users: **if an exit event has fired by the moment we send, we will not send**.
 
 You can mention this to users; it removes a class of "what if the event arrived 2ms before send?" worries.
+
+### Two things aiming at the same goal
+
+Two journeys can start differently and still aim at a deposit. One can start at sign-up and the other after a free contest. That doesn't prove the same person will get two letters. A tracking-only Adoption Milestone adds none.
+
+Apex compares goals by the events behind them, so a journey that aims at a key event matches one that names the same event. It reports three kinds:
+
+- `same_goal`: two Adaptive Journeys (or two Adoption Milestones) aim at the same thing.
+- `milestone_and_journey`: an Adoption Milestone finishes on what an Adaptive Journey aims at.
+- `milestone_is_funnel_step`: an Adoption Milestone finishes on a step of the funnel. A funnel step is the job of a journey from the step before it (`create_journey_from_funnel_gap`), not a Milestone.
+
+Where you see them:
+
+- `get_journey_funnel_coverage` lists every overlap in the workspace, with the journey and Milestone ids.
+- `publish_journey` names the overlaps of the journey you are publishing on its dry-run.
+- `create_adoption_milestone` and `compose_adoption_milestone` return them as `warnings`.
+
+A Milestone on a funnel step is turned around, not only warned about. `create_adoption_milestone`, `compose_adoption_milestone` and `update_adoption_milestone` refuse it and reply with the journey for that step: the id of the one that already covers it, or the `create_journey_from_funnel_gap` call that builds it. Use the journey. Pass `confirm_funnel_step: true` only after the owner said they want the Milestone too.
+
+An overlap is the owner's call, never yours. Tell them which two aim at the same thing and ask: keep one (pause or archive the other), or run both on purpose. A live `publish_journey` over an overlap is refused until you pass `confirm_goal_overlap: true`, and you only pass that after they said to run both.
+
+Sharing a start is different and usually fine: several Adoption Milestones start on sign-up and each watches a different finish.
+
+### Preview the next 14 days together
+
+`simulate_inbox` is read-only. Start with `{}` for the workspace's funnel presets, available letters and schedules. Then try `events: [{event_name: "user_signed_up", day_offset: 0}, {event_name: "order_placed", day_offset: 1}]` with optional `properties`, `traits`, `minute_offset` and `include_drafts`. A real profile (`contact_id`) needs workspace admin access. Example profiles assume reachable channels.
+
+`proposals: [{communication_id: "receipt", on_event: "order_placed", day_offset: 0}]` means the app would request that receipt when the order arrives. Omit `on_event` for a proposed one-off. A template alone isn't proof of a send. A Milestone and its journey count once.
+
+Distinguish confirmed history, scheduled sends, conditional letters and proposals. Name any channel that would wait or skip, its reason and retry time, and the assumptions in `notes`. The owner can open **Communications → Preview 14 days**.
+
+The preview compares eligible marketing letters with each other and with confirmed sends from before activation. Shared goals never stop or delay delivery. The warning window is 48 hours by default. `set_messaging_guardrails` accepts `goal_warning_hours` (1 to 336, or null for off). Receipts and unconfirmed attempts don't create a warning.
+
+### When someone has self-excluded
+
+Use `simulate_inbox` with `events: [{event_name: "player_self_excluded", day_offset: 0}, {event_name: "player_reinstated", day_offset: 2}]`. Check a promotion and a required receipt during that break. This is a preview, not permission to change the person's choices.
+
+`self_excluded` stops marketing across channels, including broadcasts. A genuine transactional receipt can still arrive. Never relabel an offer or infer a return from a resubscribe, import, false trait or date. Only a verified server return or an explicit workspace-admin action ends the break. Other opt-outs stand. Check **Consent** on the profile for pending ad-list removal.
+
+### Send limits a workspace starts with
+
+Before publishing, read `get_messaging_guardrails` and explain the active limits, holdout and optional quiet hours. A copy over a limit is skipped, not sent later. Receipts and password resets bypass marketing limits.
+
+In a new workspace, channel and Nudge limits start off. `suggestedLimits` names the suggestions the owner hasn't accepted. The preview warns about these numbers without changing delivery:
+
+- 2 emails and 2 pushes a day per person, and 7 of each a week. In-app is 5 a day and 20 a week.
+- 1 Milestone Nudge a day per person, across every Adoption Milestone.
+
+Only after the owner explicitly chooses a limit, send `confirm_limits: true` together with `channel_limits_enabled: true`, `nudge_cap_per_day`, or both. Copying `defaults`, resetting other fields or completing setup isn't approval. A review refusal is not permission to retry as confirmed. Existing workspaces keep their settings.
+
+Quiet hours are optional. In a new workspace they run from 9 PM to 8 AM for email and push. Apex uses the recipient's time when known, otherwise the configured fallback (initially `America/New_York`). `quiet_hours: {enabled: false}` turns the window off.
+
+If any reachable channel is quiet, the whole marketing letter waits, including its Inbox copy. The same step checks stop rules, opt-outs, limits and the holdout again at opening time. A `send.held` in History or `send_held` in a dry run gives the time and zone, not a skipped or failed send.
+
+Explain the timing before publishing: a receipt due alongside an offer goes out once, even when the offer waits. Apex never jumps over a Wait, Branch or webhook. A one-hour Wait after an offer held until 8 AM puts the receipt at 9 AM. Never treat a skipped letter as ignored: its Engagement Branch ends as `not_sent`. A missing send record means Apex couldn't verify the send.
+
+With `countEachChannel: true`, a full email allowance doesn't stop an in-app copy. Mobile and web share the push allowance; if just one fits, the first eligible push on the letter goes out. Older workspaces keep their own numbers and original counting: only the first reachable channel is checked. Inbox uses the email limit and browser push uses the in-app limit.
+
+Show the difference between the active rules and `defaults` before using `set_messaging_guardrails`. Only change what the owner approves. `channel_limits_enabled: false` pauses channel limits without erasing the numbers. `nudge_cap_per_day: null` turns off the separate Nudge limit. `reset_to_defaults` applies recommendations but never switches counting. Pass `confirm_per_channel_counting: true` only when the owner has reviewed how deliveries could change and explicitly agreed to switch.
+
+Recent entries and History show the decision, including partial sends. The audit's `skippedChannels` says why: `daily_cap_exceeded`, `frequency_cap_exceeded` (the weekly limit) or `nudge_cap_exceeded`.
 
 ### Counters that prove it works
 
@@ -216,6 +279,8 @@ If the answer involves a wait, the real question is "what should stop this from 
 | Exit rule with no `guard` on `cart_snapshot` | "`cart_snapshot` fires whenever the cart changes, including adds. Add a guard like `itemCount == 0` so you only exit on a cleared cart." |
 | Same exit rule on multiple journeys, hand-managed | "Apex doesn't share exit rules across journeys, but the underlying event matches the same. Each journey gets its own copy — that's fine." |
 | Disabling all exit rules to "always send" | "If you want to always send, remove the wait. Don't disable exits and keep the wait — you'll re-create the original problem." |
+| A second journey or Milestone with the same goal | "Both aim at a deposit. You can run both. Let's preview what one player would get before publishing." |
+| Passing `confirm_goal_overlap` to get a publish through | "Publish stopped because another journey aims at the same goal. That is the owner's decision, so ask before publishing both." |
 
 ## Glossary
 

@@ -5,7 +5,7 @@ description: Help users set up Apex Adoption — one Milestone per feature, one 
 
 # Apex Adoption (MCP)
 
-Adoption tracks whether each person has finished a Milestone. If they want letters, Apex stamps **one Adaptive Journey**:
+Adoption tracks whether each person has finished a Milestone. Every Milestone rides **one Adaptive Journey**:
 
 ```
 Trigger: signed up (or the anchor)
@@ -14,7 +14,7 @@ Trigger: signed up (or the anchor)
     on deadline → Nudge Send → Exit         (or Exit if just-track)
 ```
 
-Just-track is a Milestone only. No Adaptive Journey. `scaffold: "none"`.
+Just-track (`scaffold: "none"`) is that same Adaptive Journey with no letters on it. Apex makes it as soon as the Milestone has a finish, so it shows up in `list_journeys` and in goal overlaps like any other. Add letters to it later; do not make a second one.
 
 Do **not** clone two templates. Do **not** create a second live Adaptive Journey for the same Milestone.
 
@@ -86,7 +86,7 @@ Read-only summary: `apex://adoption`.
 - `celebration` — finish letter only
 - `none` — just-track
 
-Returns one `journey_id` (also `nudge_journey_id` for old callers) and each Send as `{ role, step_id, comm_id }`. `celebration_journey_id` is null on new rows.
+Returns one `journey_id` (also `nudge_journey_id` for old callers) and each Send as `{ role, step_id, comm_id }`. `celebration_journey_id` is null on new rows. For `none`, `journey_id` is the just-track journey and `sends` is empty.
 
 Params: `action_label`, `gap_hours` or `gap_days`, `nudge_clocks` (each hours or days), `save_not_yet_segment`, `save_done_segment`, `enroll_mode`, `finish_when` (`this_person` or `anyone_here`; event finishes only).
 
@@ -151,6 +151,26 @@ Pass `save_not_yet_segment: true` (and/or `save_done_segment`) on compose. Names
 ### "Put pictures on a Milestone"
 Public page → `recapture_adoption_milestone_stills`. Signed-in page → CLI with `--storage-state` (recipe under Stills). Already have a PNG → `attach_adoption_milestone_still`.
 
+## Is the finish already covered?
+
+Before you add a Milestone, check that nothing else already aims at its finish. Two things waiting on the same event both write to the same person.
+
+- An **Adaptive Journey already aims at it** (`milestone_and_journey`). A journey whose goal is that event, or a key event that event reaches, is already working on it. A Milestone with a Nudge on top means two letters about one thing.
+- **It is already a step in the funnel** (`milestone_is_funnel_step`). The funnel owns the main path: signed up, activated, paid. Moving someone to a funnel step is the job of an Adaptive Journey from the step before it. Milestones are for things worth a Nudge that are not funnel steps: ran a report, invited a teammate, turned on SSO.
+- **Another Milestone finishes on it** (`same_goal`). Reuse that row.
+
+`create_adoption_milestone` and `compose_adoption_milestone` return these as `warnings`, and `update_adoption_milestone` returns them as `goalOverlaps` when you change the finish or turn it on. `get_journey_funnel_coverage` lists every overlap in the workspace. Read them before you go on. Tell the owner which two aim at the same thing and let them pick: keep one, or run both on purpose. Do not turn a Milestone on over a warning they have not seen.
+
+### A finish that is a funnel step is not made
+
+Apex does more than warn about this one. `create_adoption_milestone` and `compose_adoption_milestone` make nothing, and `update_adoption_milestone` changes nothing when it would set such a finish or turn such a Milestone on. The reply starts "Not created" or "Not changed" and hands you the Adaptive Journey for that step:
+
+- **One already covers it.** The reply gives its id. Read it with `get_journey` and tell the owner it is already doing this job.
+- **None does yet.** The reply gives the `create_journey_from_funnel_gap` call, with `from_key_event_id` (the step before) and `to_key_event_id` (the step). It builds a draft.
+- **It is the first step in the funnel.** Nothing leads to it, so there is no journey to offer.
+
+Take the journey unless the owner wants the Milestone as well. Ask them. If they do, call again with `confirm_funnel_step: true`. Never pass it on your own: a Milestone that repeats a funnel step is a second thing nudging people toward a step the funnel already counts.
+
 ## Guardrails
 
 - Milestones start OFF.
@@ -159,3 +179,7 @@ Public page → `recapture_adoption_milestone_stills`. Signed-in page → CLI wi
 - Do not publish a short clock on everyone already here.
 - Do not publish Website is talking / Send from your own domain / Started your first experiment / Connected your first integration unless they ask — those are Apex's own product drafts.
 - Capture fail never writes a still.
+
+## Your funnel
+
+Adoption Milestones sit inside the steps of **Your funnel** (`get_funnel_steps`). Read each step's one-sentence `definition` before attaching a milestone or wiring a key event to a step, and always preview (`preview_funnel_steps`) and get the owner's yes before saving funnel changes.
