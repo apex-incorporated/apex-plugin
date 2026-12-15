@@ -51,6 +51,11 @@ When the next step needs a person (payment, an ad or app store console, DNS, leg
 ## 8. First value
 Once events are live, show the owner what arrived with apex_recent_events, and give them the live stream link it returns so they can watch their own site talk to Apex. Then propose exactly one first step from what you learned about the organization: one experiment with plan_experiment, or one message with recommend_communications. Say why it fits this workspace in a sentence. Create nothing live without the owner's yes; a draft they can open is fine.
 
+## Vertical onboarding and starter bundles
+- Before guessing vertical, pixels, or mobile apps on a new workspace, call `check_website({ url })` to inspect the live homepage for analytics tags, CMS, iOS/Android App Store links (`recommendMobileMeasurement`), and a suggested vertical.
+- Once the Key Event funnel is accepted, call `preview_funnel_stage_bundle` (and `apply_funnel_stage_bundle` after approval) to draft stage journeys, emails, and non-overlapping Adoption Milestones in one step. Then follow the `apex-communications` skill to customize each draft with the workspace's Communication Theme, brand logo/socials, real codebase routes, and product visuals before publishing.
+- When launching a Partner Program, call `list_partner_program_templates` first so you start from the same vertical defaults shown in Set up Apex.
+
 ## Visual approvals in the editor
 Visual drafts stay in the editor instead of forcing a browser hop — and nothing public goes live until the owner sees how it looks and explicitly says yes:
 
