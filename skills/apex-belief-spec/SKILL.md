@@ -33,3 +33,12 @@ Before calling `create_experiment` or writing variant code, run this sequence:
 - **Three-axis evidence:** Read `statisticalValidity` (`valid | underpowered | contaminated | invalid`), `evidentialDirection` (`supports | contradicts | neutral_powered | inconclusive_underpowered`), and `commercialDesirability` (`desirable | tradeoff_guardrail_harm | undesirable | neutral`) separately. A conversion win that breaches a refund or churn guardrail is scientifically informative, not commercially desirable.
 - **No external-prior conflation:** Adopted canonical beliefs always enter as `untested`. Local workspace evidence is strictly separated from any future external Data Co-op priors.
 - **Honest predictions:** Always commit your own `prediction_magnitude` on `create_experiment` (recorded as `agent` provenance) rather than relying on `system_default` placeholders.
+
+## Conditioned & first-time goals (for example Gaming Paid entry)
+
+One Spec event can cover distinct moments (for example, `contest_entered` fires on both free practice rounds with `value: 0` and paid contests with `value > 0`).
+
+- **Use the resolved Key Event, never bare `contest_entered`, when `prefill.primaryMetricKeyEventId` is returned:** Pass `primary_metric_key_event_id` (such as the workspace's `Paid entry` Key Event, `contest_entered` with `value > 0`) into `create_experiment` or `update_experiment` instead of bare `primary_metric_event: "contest_entered"`. A free practice entry alone never qualifies as payment.
+- **Honor `first_ever` for first-time paid claims:** When `prefill.primaryMetricOccurrenceScope === "first_ever"` (such as `gaming.monetization.preset_entry_tiers`), pass `primary_metric_occurrence_scope: "first_ever"` alongside `primary_metric_key_event_id` so only one person's first qualifying paid entry counts (free rounds, wallet deposits, duplicates, and returning-player rebuys are excluded).
+- **Respect `missing_events` honestly:** If `list_belief_library` marks a conditioned or first-time belief `missing_events` (for example free-only entries, deposits only, or no identified first-time paid reach yet), report `prefill.goalWiringNote` to the owner instead of falling back to bare `contest_entered`.
+- **Keep ordinary participation and live/concluded tests distinct:** Leave ordinary contest participation and repeat-play beliefs (such as `gaming.journey.winner_momentum_next_contest`) on their independent goal, and never reinterpret a live or concluded experiment.
