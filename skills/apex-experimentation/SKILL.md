@@ -270,6 +270,15 @@ Shipping onto a live website, letter, Adaptive Journey, or Milestone: `check_liv
 
 **Where on the page.** Always pass `target_url` and, when it is not the whole page, `target_anchor` (a short pin: `hero`, `pricing`). A missing pin is the whole page forever. Two experiments on different named parts of the same page are not an overlap — the same person can sit in both. Do not add the two lifts. Whole page plus any part on that page is one place. `create_experiment` (preview) and `activate_experiment` auto-run `check_experiment_conflicts`; you can also call it yourself. Keep them apart (`set_experiment_mutex`) only when they share a place. That costs traffic and applies to new visitors only. People already in both stay. If they measure the same thing and you did not keep them apart, put both changes in one experiment or wait. Holdout is not Keep them apart. Split files if you want an edit of one part to stop on that experiment only — the live-experiment stop is file-based and will name every live experiment in that file.
 
+## Contextually intelligent preflight & statistical feasibility
+
+Before proposing or creating any experiment, run `plan_experiment` with `goal`, optional `belief`, `target_url`, `region` (e.g., `US-WI`), `primary_metric_event`, `arms`, and `relative_mde`:
+
+1. **Always review what is already known:** `sameClaimOnFile`, `relatedBeliefs` (with confidence, supporting/contradicting evidence, and past tests), and `pastTests` (not just on the same URL — across the same goal/surface).
+2. **Always check statistical feasibility (`feasibility`):** inspect `eligibleGroupSize`, `baselineRate`, `smallestDetectableRelativeLift30d`, `estimatedDays`, and `plainVerdict`. When `canReachAnswer` is `false`, tell the owner plainly — never launch a doomed, underpowered test. Propose widening the audience, combining regions, extending the runtime, or testing a bolder intervention.
+3. **Progressive context retrieval — pull only what the goal needs:** `plan_experiment` selectively includes summarized `engagement`, `geography` (with 12-month seasonality), `economics` (CAC/LTV/paid eligibility), and `capabilities` context only when relevant to the goal. Do not dump every workspace report on a routine copy tweak; fetch `get_channel_economics` or `get_wiring_status` only when a gap calls for it.
+4. **Worked seasonal example (December win-back in Wisconsin):** When asked for a December resurrection campaign targeting inactive users in a northern US state (`region: "US-WI"`), `plan_experiment` surfaces seasonal winter dormancy vs. year-round comparison states (observational, never causal), checks statistical feasibility, and offers strategic alternatives instead of blindly sending a low-return winter blast: (a) a spring campaign timing experiment, (b) a winter marketing suppression holdout, (c) an indoor/off-season offer test, (d) a regional ad budget reallocation holdout, or (e) a seasonal reactivation comparison — each linked back to the belief its outcome will update.
+
 ## Related
 
 - Growth tracking and identity: see **apex-growth-tracking** skill (`@apex-inc/mcp-server` / `@apex-inc/sdk`).

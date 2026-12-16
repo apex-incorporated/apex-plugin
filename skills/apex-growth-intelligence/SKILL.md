@@ -289,6 +289,18 @@ back as unwired hints (never zeros), rates follow small-n rules, low-
 volume slices are privacy-suppressed, and marketplace GMV never counts
 as the operator's revenue (the take — `fee_amount` — does).
 
+## Engagement lifecycle states & geographic reading
+
+Use one canonical lifecycle vocabulary across every vertical (built on the workspace's Active User Definition, with vertical defaults so no merchant has to configure anything):
+
+- **Activation:** One-time first-value milestone (separate from recurring active usage). In Gaming & Contests the default is first verified play (`play_verified`, editable per workspace).
+- **Active:** Previously active person whose last qualifying activity is within `< dormant_window_days` and with no explicit churn condition.
+- **Dormant:** Quiet past `dormant_window_days` but `< churn_window_days` (vertical defaults: 14d/30d SaaS, Gaming, Mobile, Other; 21d/45d Agency; 30d/60d Marketplace; 30d/90d E-commerce).
+- **Churned:** Silent for `>= churn_window_days` OR hit an explicit churn condition (`subscription_canceled`, `player_self_excluded`, `user_churned`, `account_deleted`).
+- **Reactivation vs. Resurrection:** **Reactivation** = Dormant → Active (returned before churning). **Resurrection** = Churned → Active (returned after churning). Legacy `user_reactivated` server events remain supported as post-churn return aliases so live win-back journeys and beliefs stay intact.
+- **Snapshots vs. transition rates (never mix them):** Population percentages (Active %, Dormant %, Churned %) divide by all ever-active people at one point in time. Transition rates divide by their proper **at-risk base** over the reporting period (Dormancy rate = newly dormant ÷ at-risk active; Churn rate = newly churned ÷ at-risk non-churned; Reactivation rate = reactivated ÷ at-risk dormant; Resurrection rate = resurrected ÷ at-risk churned). Rates require `MIN_ELIGIBLE_N = 10` (`MIN_BUCKET_N = 5` for state slices).
+- **Reading US state geography without inferring cause:** Location on `/api/engagement/geography` and `lastSeenRegion` segments means **Last-seen location (network edge)** (not residence or legal jurisdiction). A state never gets one lifecycle label — report its distribution and rate with `n`. Treat differences between states as observational (often reflecting seasonality, weather, or regional mix); validate regional marketing changes with a state-segmented experiment or Ad holdout.
+
 ## Your funnel
 
 Read the workspace's funnel steps with `get_funnel_steps` before interpreting funnel drop-offs or proposing experiments. Each step carries a one-sentence `definition` and the key events that reach it. Always call `preview_funnel_steps` and get the owner's explicit yes before calling `save_funnel_steps` or `accept_funnel_proposal`. If a metric jumped or shifted after a funnel edit, check `list_funnel_changes` (`Funnel changed` moves are kept apart from real reaches and never credited to a campaign).

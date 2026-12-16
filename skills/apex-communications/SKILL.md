@@ -11,7 +11,7 @@ Generic SaaS drip templates ("7 days left in your trial!", broken `/app` links, 
 Before writing a single subject line:
 1. Call `get_brand_settings` to verify `companyName`, `logoUrl`, `websiteUrl`, `appUrl`, brand colors, and `socialLinks` are filled in. If the repo has a logo, brand colors, or social links missing from Apex, offer to update them with `set_brand_settings` so every email header and footer automatically renders their real brand and socials.
 2. Call `list_communication_themes` to check the workspace's active Communication Theme (`theme_compact`, `theme_editorial`, or custom). Apply a consistent Theme across every email in a journey (`apply_communication_theme`) rather than hand-styling each letter separately.
-3. Call `get_journey_funnel_coverage` and `preview_funnel_stage_bundle` to see the accepted Key Event funnel stages, uncovered stage gaps, and existing Adoption Milestones.
+3. Call `get_journey_funnel_coverage` and `preview_funnel_stage_bundle` to inspect the full Integrative Lifecycle Canvas (`Events -> Key Events -> Funnel Stages -> Stage Velocity -> Adaptive Journeys -> Inline Comms -> At-Risk Early Save & Advocacy Loops`), uncovered stage gaps, and existing Adoption Milestones. Use `get_journey_funnel_coverage`'s Events → Key Events wiring and stage velocity readouts to diagnose where people stall before drafting messages.
 
 ## 2. Pull real product context from the codebase
 Read the merchant's actual repo and live website so every message is grounded in reality:
