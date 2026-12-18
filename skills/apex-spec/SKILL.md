@@ -71,16 +71,23 @@ find where each business truth already lives and instrument it there.
    governed events with `primaryMetric: true` that are not yet covered by a
    Key Event automatically appear as a suggestion in `suggest_key_events`.
 
-4. **Verify your own work.** Call `get_wiring_status` after wiring and
-   iterate until every event you proposed reports `detected`. The
-   merchant's page celebrates each first arrival — your verification
-   loop is their receipt.
+4. **Verify your own work.** Call `get_wiring_status` after wiring. A
+   `detected` name proves an arrival, not every call site. Verify the
+   specific actions below; report gaps instead of manufacturing traffic.
 
 ## Surfaces
 
 - `web` — apex.js snippet (`apex.track`, `apex.identify`); `page_view` is automatic.
-- `mobile` — Apex SDK (iOS/Android/React Native/Flutter/Capacitor); `app_open` auto-fires on `initialize()`. `screen_view` auto-fires on `@apex-inc/capacitor-plugin` ≥ 2.2.2 (History API instrumentation, URL-path screen names, opt out with `autoTrackScreenViews: false`); on other SDKs/older versions wire the `trackScreenView` helper into the router. Detect the platform from the repo — never ask.
+- `mobile` — Detect iOS, Android, React Native, Flutter or Capacitor from the repo. Check installed lifecycle hooks before adding `app_open`: browser preview, cold launch and foreground return differ. Capacitor ≥ 2.2.2 can send `screen_view` from History changes unless `autoTrackScreenViews: false`. Use the installed SDK's router helper for missing screens only.
 - `server` — `POST /api/v1/events` with the workspace's `apex_sk_` key; the ground-truth lane for money events.
+
+### Verify each mobile control
+
+Inventory visible screens, components, buttons, links, tabs, toggles, modals, cards and scroll panels per platform. Separate app-owned WebView, app-native and embedded SDK surfaces. Keep existing calls. Give each action one owner in a typed registry: JS, native bridge or documented provider callback. Never send raw text, input, balances, identity or payment details, URLs with parameters, or native logs. Use stable object IDs and public labels.
+
+- Capacitor: `await Apex.track({ type: "ui_action", data: { action: "click", name: "Save", control_id: "save_item", location: "details", element_type: "button" } })`. Keep other SDK signatures. On supported WebViews, `autoTrackInteractions` is opt-in and includes untagged window scroll milestones. Check for manual scroll tracking before opting in. Use `data-apex-event`, `data-apex-section` and `data-apex-scroll` only for actions without manual tracking. Check the installed version before relying on named panels, Ionic scrollers or sheet lifecycle support.
+- A tab tap is not a switch. On real selection send `tab_switched` with `surface`, `tab_id` and `previous_tab_id`. On actual presentation or dismissal send `modal_opened` or `modal_closed` with `modal_id` and its trigger or outcome. Check native analytics delegates on each platform. A confirmed provider outcome with no tap callback proves only that outcome. Never infer a tap, a payment or success.
+- With approval, use `apex_recent_events` in the matching environment and a short time window. Inspect a safe test `event_id` to match workspace, platform, release channel, app version, build number, screen, action, object ID and observed outcome. A web event, a different screen, test row or a missing build cannot prove production coverage. Separate QA and production. Report each item as observed on device, implemented but untested, missing, received but not displayed, or not exposed by provider. Do not claim coverage without matching evidence for the inventory.
 
 ## Hard rules
 
