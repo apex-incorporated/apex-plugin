@@ -505,6 +505,12 @@ When the owner says yes, call `add_ad_platform_send` with the same event and mea
 
 Google only takes the sales Apex sends into an "Import from clicks" conversion. When the Google Ads page says the account has none (or only website-tag conversions), tell the owner Apex can make one in their Google Ads, then call `create_google_purchase_conversion` with `confirm: true`. It defaults to the account sales go to and saves the new conversion as where they go. If `primary` is false, say Apex made it secondary because their tag already counts purchases, so Google doesn't count each sale twice. If `email_matching` is false, only sales that came from a Google ad click count until the owner turns on enhanced conversions for leads in Google Ads (Goals, then Settings). If `saved` is false, the owner still has to sign in or agree on the Google Ads page.
 
+## Recipe: Reconcile a contest from the business's server
+
+Use `send_server_event` with `test_mode: true` during approved testing. On each participant event, send the business's `end_user_id` separately from the device's `visitor_id`. Record two $10 entries with distinct `entry_id` values, replay the second, refund it with `contest_entry_refunded`, then record one $4 operator-funded prize with a stable `prize_id`. The expected real-money result is $20 gross Handle, $10 refunded, $10 Handle, $4 Player payouts and $6 Net. A refunded rebuy does not earn the second-entry bonus.
+
+Report a player's finish with `contest_completed`, then end play with `contest_defined` and `status: "completed"`. The independent `contest_settled` statement would say `entry_count: 2`, `refunded_entry_count: 1`, `prize_count: 1`. Omit the player on these two contest-wide events. Always report the returned scope, version, discrepancies and next step. Never submit a fabricated live statement or claim partner payment from the financial check.
+
 ## Recipe: Revenue key events & billing deduplication
 
 Before adding a tracked event (like `donation_made`, `deposit_made`, `deal_won`, `quote_accepted`, or a custom payment event) to a Revenue (`purchase` / `subscribe`) key event:

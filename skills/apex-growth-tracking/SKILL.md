@@ -129,7 +129,7 @@ send_server_event({
 Apex records contest money only from a server key or a connected contest processor. Events from an app or browser count as activity, not money. Use `test_mode: true` for test calls. Never send the examples below as real entries or prizes.
 
 - **An entry.** `contest_entered` with a `value` above 0 books a sale. When players fund the prizes and the operator keeps a fee, send the fee as `fee_amount`: the fee is the revenue. Without it the whole entry is. Either way `value` is **Handle**, what players paid, which is volume and never revenue. Send `contest_id` and `entry_id`: an entry is counted once however often it is sent, and a re-buy is a new `entry_id` with `is_rebuy: true`. A free entry (`value: 0`) books nothing and still counts as an entry.
-- **A prize.** `contest_won` with `funded_by: "operator"` books a **player payout**, which lowers revenue. `"promotion"` is a promotional payout. `"pool"` books nothing: the players' own entries paid for it. A prize that isn't cash (`prize_kind` other than `cash`) books only what it cost, sent as `reward_cost`. Without a cost the win is counted and its cost stays unknown. Give each prize a stable `event_id`.
+- **A prize.** `contest_won` with `funded_by: "operator"` books a **player payout**, which lowers revenue. `"promotion"` is a promotional payout. A pool or sponsor prize costs the operator nothing. A prize that isn't cash (`prize_kind` other than `cash`) books only what it cost, sent as `reward_cost`. Without a cost the win is counted and its cost stays unknown. Give each award a stable `prize_id` as well as its delivery `event_id`.
 - **A deposit.** `wallet_deposited` is the player's own money and is never revenue. Never put it, or `contest_won`, on a Revenue key event.
 - **Net can be below zero.** A player who wins more than they paid has negative Net. Only the conversion and audience values Apex sends to ad platforms are floored at zero.
 - **Attribution.** `get_efforts` splits lifetime Net Handle (buy-ins less refunds) and Net (revenue after refunds and player payouts) for players first known in the period under the chosen credit rule. `get_channel_economics` uses their acquisition channel. Payback is the first month cumulative Net per paying player covers CAC. Prizes won by free players reduce the return, not the payer count. `GET /api/revenue/summary` instead measures money moving during the period and includes `payoutsUsd`, `promoPayoutsUsd`, `handleUsd`, `grossHandleUsd` and `refundedHandleUsd`.
@@ -139,6 +139,7 @@ Apex records contest money only from a server key or a connected contest process
 ```
 send_server_event({
   type: "contest_entered",
+  end_user_id: "player-7",
   email: "player@example.com",
   test_mode: true,
   event_id: "c42-e7",
@@ -146,14 +147,17 @@ send_server_event({
 })
 send_server_event({
   type: "contest_won",
+  end_user_id: "player-7",
   email: "player@example.com",
   test_mode: true,
   event_id: "c42-prize-e7",
-  data: { contest_id: "c42", entry_id: "e7", value: 50, currency: "USD", funded_by: "operator", prize_kind: "cash" }
+  data: { contest_id: "c42", entry_id: "e7", prize_id: "prize-42-1", value: 50, currency: "USD", funded_by: "operator", prize_kind: "cash" }
 })
 ```
 
 The test calls don't affect revenue. For real entries and prizes, those amounts would give $10 of Handle and -$40 of Net.
+
+Confirm the final entries, refunds and prizes with an independent `contest_settled` statement. One player's `contest_completed` never settles the contest. Do not treat an accepted statement as proof of a partner transfer.
 
 ## People Read — `GET /api/v1/people/{id}` (CPPE-008)
 

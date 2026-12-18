@@ -239,11 +239,23 @@ Scan-first additions per vertical — wire where the truth lives:
     `play_rejected` when it is refused (`reason` required, `rejected_by`
     review|automatic). Submitted and verified are two moments: only
     `play_verified` is the player's activation.
-  - Results: `contest_completed` once per participant (`rank`, `score`)
-    and `contest_won` per prize (SERVER; `value`, `funded_by`
-    operator|promotion|pool, `prize_kind`: `cash` for money, and for any
+  - Results: `contest_completed` once per participant (`entry_id`,
+    `entry_type`, `rank`, `score`) and `contest_won` per prize (SERVER;
+    stable `prize_id`, `value`, `funded_by` operator|promotion|pool|sponsor,
+    `prize_kind`: `cash` for money, and for any
     other prize send what it cost as `reward_cost`). Only a prize the
     operator paid for lowers revenue.
+  - Money and close: use the business's server. Pass `end_user_id` to
+    `send_server_event` for a player; use top-level `endUserId` in HTTP.
+    `contest_entry_refunded` reverses an entry; `contest_canceled` cancels
+    the whole contest. Retry `contest_cancellation_pending` after
+    `Retry-After` with the same request and IDs.
+    End play with `contest_defined` and `status: "completed"`. Confirm
+    the books separately with `contest_settled`: `contest_id`, `entry_count`
+    (free, rebuy and refunded entries included), `refunded_entry_count`,
+    `prize_count`, `statement_version` and `final: true`. Neither needs
+    a player. Read `data.contestSettlements`, not just `received`. A
+    matching live statement is not proof a partner was paid.
   - Self-exclusion: `player_self_excluded` or identify with `self_excluded: true`
     stops marketing and ad targeting, not required notices. `until` is informational.
     Only an explicit workspace-admin action or `player_reinstated` from the
