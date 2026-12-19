@@ -9,6 +9,12 @@ Journeys are multi-step communication sequences with waits, branches, and exit r
 
 The single hardest thing about journeys is **knowing when to stop**. The vast majority of lifecycle programs that look broken to end users are journeys that fired a "you forgot something" message after the user already came back. This skill makes exit rules a first-class concern.
 
+## Branch on delivery options and wait for the right action
+
+- For `create_segment` and `update_segment`, use `{ "reachable_on": "mobile_push" }` inside a conditions group. In `add_journey_branch`, use `condition: { kind: "reachable_on", channel: "mobile_push" }`, choose `when_true_comm_id`, and optionally `when_false_comm_id`. Choose channels that match the letters. An available device and no channel refusal are not permission to ignore any send rule.
+- For `add_journey_step`, set `kind: "wait"`, `mode: "until_event"`, `deadline_iso: "P3D"` and exactly one of `event_name`, `key_event_id` or `trigger_contract_id`. Use the Key Event when conditions matter, such as a paid entry rather than any entry. Don't change the entry trigger to create a Wait. Check the event and deadline paths in the draft before review.
+- Only a named administrator can grant a designated tester a reversible exception with `set_person_qa_limits({ person_id, exempt: true })`. Confirm the exact profile and owner approval first. Restore with `exempt: false`. This only skips positive daily and weekly Journey limits. Zero limits, quiet hours, permission, suppression, self-exclusion, holdout, eligibility and Nudge limits still apply. Never grant an exception to make a test pass.
+
 ## When to Activate
 
 - User says "journey", "sequence", "drip", "lifecycle program", "cart abandonment", "abandoned cart recovery"

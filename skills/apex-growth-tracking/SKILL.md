@@ -7,6 +7,10 @@ description: Instrument products with Apex — event naming, identity stitching,
 
 Apex ingests **events** and **identities** so experiments, attribution, and intelligence layers have signal. This skill covers **what to track**, **how to name events**, and **how to keep identity consistent** across anonymous and logged-in users.
 
+## Website to download
+
+Check `get_link_domain` and `list_apex_links` in the same workspace. Point the website's download button to the verified Apex Link. The snippet carries allowed stored campaign fields on tap and preserves the button's own parameters and fragment. A short-lived handoff needs a verified browser. Never copy a visitor cookie, build a handoff token, or add a clipboard write. A tap, an app open and a first install are separate events.
+
 ## Surfaces
 
 | Surface | Role |

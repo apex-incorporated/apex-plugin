@@ -3,7 +3,7 @@
   "name": "inc.apex/apex",
   "title": "Apex",
   "description": "Experiments, attribution, emails, journeys & partners from your agent. Browser OAuth sign-in.",
-  "version": "0.86.0",
+  "version": "0.87.0",
   "websiteUrl": "https://apex.inc/docs/mcp/installation",
   "repository": {
     "url": "https://github.com/apex-incorporated/apex-plugin",
@@ -21,7 +21,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@apex-inc/mcp-server",
-      "version": "0.86.0",
+      "version": "0.87.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

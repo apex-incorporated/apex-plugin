@@ -5,7 +5,13 @@ description: Recipes for integrating Apex into products — SDK wiring, form tra
 
 # Apex integration cookbook (SDK)
 
-Step-by-step recipes for integrating Apex via the `@apex-inc/sdk` package. For snippet-only sites or MCP-driven setup, see the full cookbook in `@apex-inc/mcp-server`.
+Step-by-step recipes for integrating Apex via the `@apex-inc/sdk` package or an existing website snippet.
+
+## Existing website snippet
+
+Confirm the workspace, then use `audit_workspace_adoption` for one read-only preflight. Use a verified Apex Link as a normal download anchor. The snippet handles allowed campaign attribution; do not read cookies or build a custom redirect. Keep website landings and store destinations separate.
+
+For a code experiment on a plain site, call `await window.apex.getVariant("exp_signup")` after `apex:ready` (or immediately if the function already exists). Render the matching arm. Apex handles holdout and exposure automatically. Browser lookup cannot set the first HTML. For a server-rendered first paint, use server-side assignment.
 
 ## SDK setup
 

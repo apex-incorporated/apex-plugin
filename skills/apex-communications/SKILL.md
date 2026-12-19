@@ -13,6 +13,10 @@ Before writing a single subject line:
 2. Call `list_communication_themes` to check the workspace's active Communication Theme (`theme_compact`, `theme_editorial`, or custom). Apply a consistent Theme across every email in a journey (`apply_communication_theme`) rather than hand-styling each letter separately.
 3. Call `get_journey_funnel_coverage` and `preview_funnel_stage_bundle` to inspect the full Integrative Lifecycle Canvas (`Events -> Key Events -> Funnel Stages -> Stage Velocity -> Adaptive Journeys -> Inline Comms -> At-Risk Early Save & Advocacy Loops`), uncovered stage gaps, and existing Adoption Milestones. Use `get_journey_funnel_coverage`'s Events → Key Events wiring and stage velocity readouts to diagnose where people stall before drafting messages.
 
+### Check push and inbox separately
+
+Read `get_communication` before editing. Compare Control with each variant. Missing fields inherit; a blank is an explicit choice. With `edit_communication`, change only the requested `push_title`, `push_body`, `in_app_title` or `in_app_body`. Set `variant_key` only to change that variant. Set shared `push_tap_url` and `in_app_tap_url` on Control. Keep relative paths relative. Use `preview_communication` with `version: "draft"` and optional `merge_data` to check each channel's rendered copy and tap destination. Never invent missing order or account IDs. Preview does not send or publish.
+
 ## 2. Pull real product context from the codebase
 Read the merchant's actual repo and live website so every message is grounded in reality:
 - **Exact pricing & conversion motion:** Never write "7-day free trial ending" for a usage-based free tier, or "click Subscribe" for a sales-assisted enterprise workflow. Match the real model (`self-serve`, `hybrid`, `sales-assisted`, `transaction`, `two-sided`).

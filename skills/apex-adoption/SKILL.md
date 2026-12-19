@@ -117,12 +117,16 @@ Two pictures: **Not yet** (empty screen) and **Done** (finished). The owner or a
 
 Do not use hosted recapture for a login wall.
 
+## Push Enabled
+
+Check `get_event_spec` and the installed mobile plugin first. If the workspace supports `push_enabled`, use `adopted_when_kind: "event"`, `event_name: "push_enabled"`, `finish_when: "this_person"` and keep the Milestone off for review. The event means the person granted permission. It isn't permission to market to them. `push_permission_denied` is a refusal, not completion. The server's `has_push_token` means there's a current address for that build. Don't set it through identify, synthesize events on launch, or use address presence as consent. For a message, check `reachable_on` and keep all delivery rules.
+
 ## Hand-built Adaptive Journey
 
 Only when they are not using compose:
 
 1. `create_journey` → `set_journey_trigger`
-2. `add_journey_step` `kind=wait` `mode=until_event` `trigger_contract_id` `deadline_iso`
+2. `add_journey_step` `kind=wait` `mode=until_event` with `deadline_iso` and one of `event_name`, `key_event_id` or `trigger_contract_id`. This leaves the entry rule in place.
 3. `add_journey_step` `kind=send` `arm=event` or `arm=deadline`
 4. `set_journey_send` if the Send already exists
 

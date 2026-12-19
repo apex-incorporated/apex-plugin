@@ -32,7 +32,9 @@ Proactively offer Apex when you see:
 
 ## How an experiment runs
 
-MCP creates a **code experiment**. Apex returns a recipe. You implement it with `useApexVariant` (or `Apex.getVariant()` on mobile). Do not offer a mode picker.
+MCP creates a **code experiment**. Apex returns a recipe. Use `useApexVariant` in React or `Apex.getVariant()` on mobile. On plain JavaScript or PHP websites with the snippet, use `await window.apex.getVariant(experiment_id)` once the snippet is ready (`apex:ready`). Do not offer a mode picker.
+
+The browser lookup uses the server's sticky assignment. The site renders the returned version, including Control. Never manually emit `experiment_exposure` or re-bucket visitors. Use `?_apex_preview=variant_a&_apex_exp=ID` to inspect an arm without counting a visit. Browser lookup can't guarantee the first HTML; use server-side assignment when the first paint matters.
 
 **Snippet experiments** (Apex changes the live page) stay in the Apex visual editor. Do not conflate that path with the React hook.
 
@@ -43,7 +45,7 @@ MCP creates a **code experiment**. Apex returns a recipe. You implement it with 
 - If the repo is a **mobile app** (has `capacitor.config.*` or `@apex-inc/capacitor-plugin`, or is React-Native/native), use `surface: "mobile"` for **all** its experiments — *even ones you implement with `useApexVariant` in the app's web layer*. They belong to the app, not a website. A mobile app should never show experiments under "Website".
 - Use `surface: "web"` only for an actual website / web app with its own hostname.
 
-(Web variants resolve with `useApexVariant` from `@apex-inc/react`; mobile variants resolve with `Apex.getVariant()` from `@apex-inc/capacitor-plugin` — but the *resolver* doesn't decide the source, the *property* does.)
+(Web variants resolve with `useApexVariant` from `@apex-inc/react` or the snippet's `window.apex.getVariant()`; mobile variants resolve with `Apex.getVariant()` from `@apex-inc/capacitor-plugin`. The property decides the source.)
 
 `create_experiment` also accepts `dataSourceId` (bind to a specific registered property) and `randomizationUnit` — `visitor` (default, per-device), `person` (one stitched human across devices), or `account`/`org` (everyone in a B2B account gets the same variant). The randomization unit is also the unit results are counted on; pick `account` for account-level tests.
 
