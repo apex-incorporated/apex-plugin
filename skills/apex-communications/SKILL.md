@@ -32,5 +32,5 @@ Read the merchant's actual repo and live website so every message is grounded in
 
 ## 4. Draft first, review in Apex, publish only after explicit approval
 - Edit each communication's subject, preheader, blocks, and real deep-link CTAs with `edit_communication` (or `create_communication`).
-- Respect copy craft: short scannable paragraphs, one clear primary CTA per email, plain human voice matching the brand, and zero placeholder copy or broken `{{tokens}}`.
+- Follow the **apex-messaging-craft** skill for voice, visual composition, and channel craft: 7th–8th grade spoken tone, contractions, zero AI-slop, real CDN imagery with `alt` text, plain-text-only `push_body`/`in_app_body`, active custom link domain CTAs, and mandatory `preview_communication` verification across every enabled channel.
 - **Never auto-publish** any communication or journey (`publish_communication`, `publish_journey`). Hand the owner a crisp summary and the direct Apex UI link for every draft so they can inspect light/dark mode previews and approve before going live.
