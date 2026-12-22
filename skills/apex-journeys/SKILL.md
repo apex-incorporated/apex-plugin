@@ -272,6 +272,10 @@ Anything with a wait needs exit rules. Don't ship a journey without them.
 
 Run `audit_journey_exits` proactively at the start of any conversation about journeys, marketing programs, or cart abandonment. If anything returns missing, surface it before doing anything else.
 
+### When staging a messaging A/B test on a draft journey
+
+Never publish a journey or communication just to make a messaging experiment appear on `/dashboard/experiments?status=draft`. Use `add_journey_step({ journey_id, kind: "experiment", comm_id, goal_event_name, belief_id, hypothesis, prediction })` to add a staged experiment step, or `set_journey_experiment({ journey_id, step_id, comm_id, ... })` to convert an existing draft `send` step into an `experiment` step. Both read published or draft communication variants, materialize a linked `draft` `journey_arm` experiment immediately on `/dashboard/experiments?status=draft` (with Control vs. Variant A previews), and promote that exact record in place when the owner later publishes the journey.
+
 ### When the user asks "should I send this?"
 
 If the answer involves a wait, the real question is "what should stop this from sending?" Reframe the conversation toward exit rules.

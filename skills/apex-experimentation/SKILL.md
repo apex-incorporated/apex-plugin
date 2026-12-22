@@ -281,6 +281,10 @@ Before proposing or creating any experiment, run `plan_experiment` with `goal`, 
 3. **Progressive context retrieval — pull only what the goal needs:** `plan_experiment` selectively includes summarized `engagement`, `geography` (with 12-month seasonality), `economics` (CAC/LTV/paid eligibility), and `capabilities` context only when relevant to the goal. Do not dump every workspace report on a routine copy tweak; fetch `get_channel_economics` or `get_wiring_status` only when a gap calls for it.
 4. **Worked seasonal example (December win-back in Wisconsin):** When asked for a December resurrection campaign targeting inactive users in a northern US state (`region: "US-WI"`), `plan_experiment` surfaces seasonal winter dormancy vs. year-round comparison states (observational, never causal), checks statistical feasibility, and offers strategic alternatives instead of blindly sending a low-return winter blast: (a) a spring campaign timing experiment, (b) a winter marketing suppression holdout, (c) an indoor/off-season offer test, (d) a regional ad budget reallocation holdout, or (e) a seasonal reactivation comparison — each linked back to the belief its outcome will update.
 
+## Staging draft messaging experiments on Adaptive Journeys
+
+Messaging A/B tests (email, push, in-app) can be staged in full draft without publishing live. Author the base letter and variants (`create_communication` / `add_communication_variant` / `edit_communication`), then attach them to a draft Adaptive Journey with `add_journey_step({ journey_id, kind: "experiment", comm_id, belief_id, hypothesis, prediction, goal_event_name })` or convert an existing draft send step with `set_journey_experiment`. Apex immediately materializes a linked `draft` `journey_arm` experiment visible on `/dashboard/experiments?status=draft` with side-by-side Control vs. Variant A previews, and promotes that exact record in place to `running` when the owner later publishes the journey.
+
 ## Related
 
 - Growth tracking and identity: see **apex-growth-tracking** skill (`@apex-inc/mcp-server` / `@apex-inc/sdk`).
