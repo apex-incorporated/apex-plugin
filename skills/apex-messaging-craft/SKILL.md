@@ -5,7 +5,7 @@ description: Write clear, human, brand-grounded copy for Apex across landing-pag
 
 # Apex Messaging Craft
 
-An experiment is only as strong as the copy inside its variants, and an Adaptive Journey only converts when its messages sound like a sharp human who understands the customer's world. Apply these standards before authoring copy for any Apex surface.
+Use `get_authoring_brief` in the confirmed workspace. For experiments, read `get_event_spec`, `list_key_events`, `list_belief_library`, `list_beliefs` and `plan_experiment` first. Name the real obstacle, the evidence for it and what one action would resolve it. A letter should be useful even if the experiment never wins.
 
 ## 1. Ground every word in the merchant's real world
 
@@ -33,20 +33,28 @@ Write at a **7th–8th grade reading level**, the way a sharp founder or teammat
 - **Verify both arms visually** using `?_apex_preview=control&_apex_exp=<id>` and `?_apex_preview=variant_a&_apex_exp=<id>` before asking the owner to launch.
 
 ### Lifecycle emails (`apex-communications`)
-- **Use real visuals.** Pair the workspace's active Communication Theme (`list_communication_themes`) with verified public HTTPS site or product imagery (`alt` text required) so key emails feel crafted in-house rather than plain-text drips.
-- **Scannable hierarchy:** Clear subject → hero visual → one plain H1 → 2–3 short paragraphs or a crisp 3-step list → one primary CTA button.
-- **Use the workspace's active custom link domain** (e.g. `https://play.brand.com/open-app` from `get_link_domain`) instead of legacy shared fallback hosts.
-- **Always inspect with `preview_communication({ version: "draft" })`** to confirm zero unresolved `{{tokens}}`, clean brand contrast, and loaded images.
+- **Use real visuals with visual rhythm.** Pair the workspace's active Communication Theme (`list_communication_themes`, `apply_communication_theme`) with verified public HTTPS hero imagery and mid-body app/product screenshots (`alt` text required) so key emails feel crafted in-house rather than plain-text drips.
+- **Scannable hierarchy:** Clear subject -> hero visual -> one plain H1 -> 2-3 short paragraphs or a crisp 3-step list (with an optional mid-body product screenshot) -> one unmistakable primary CTA button.
+- **Personalization:** `get_schema` establishes that a trait has arrived, not that everyone has it. Prefer no name in a short title. Test the missing case as well as the filled case. Use `{{first_name ?? "there"}}` only where the sentence still sounds natural.
+- **Use the workspace's active custom link domain** (for example `https://play.brand.com/open-app` from `get_link_domain`) instead of legacy shared fallback hosts, and check Universal Link verification before promising direct app deep links.
+- **Inspect `preview_communication({ communication_id, variant_key, version: "draft" })`** for each arm. Check missing links, `bareTokenWarnings`, contrast and the image list. A URL is not proof the image loads. Ask for an actual client check if the image or layout can't be inspected.
 
 ### Mobile push & in-app notifications (`apex-communications`, `apex-journeys`)
 - **Plain text only.** Never paste HTML tags (`<p>`, `<strong>`) into `push_title`, `push_body`, `in_app_title`, or `in_app_body`.
 - **Mobile-first length:** Keep titles under ~45 characters and bodies under ~110 characters so lock-screen banners never truncate the payoff.
-- **Contrast clean motivations in A/B tests:** Pair two distinct framings (e.g. utility/speed vs. live urgency/reward) and isolate push-only experiments on a `reachable_on: "mobile_push"` branch so unreachable users don't dilute results.
-- **Check every channel separately with `preview_communication`** so blank inbox rows or missing tap URLs (`push_tap_url` / `in_app_tap_url`) are caught before review.
+- **Never use bare `{{first_name}}` in a short push title.** Either skip the name token or write an explicit fallback (`{{first_name ?? "Golfer"}}`) so blank profiles never read `"60-second check to unlock cash play !"`.
+- **Contrast clean motivations in A/B tests:** Pair two distinct framings (for example utility/speed vs. live urgency/reward) and isolate push-only experiments on a `reachable_on: "mobile_push"` branch BEFORE sending email (never back-to-back with zero wait) so unreachable users don't dilute results.
+- **Check every channel separately with `preview_communication`** so blank inbox rows, bare tokens, or missing tap URLs (`push_tap_url` / `in_app_tap_url`) are caught before review.
+
+### Before asking for sign-off
+
+For each message, write one sentence: "After [observed action], [who] gets [help] until [stop condition]." Then show Control and the proposed difference in the Apex review link. If changing the subject, hold the offer, audience and body fixed. If changing a push motivation, keep the destination and timing fixed. If changing channels, hold the creative fixed.
+
+For identity verification, explain what is needed and where to resume. Do not promise timing, approval, prizes or paid access without proof. A service explanation is not permission to advertise a cash contest. Check the actual audience with apex-segments.
 
 ### Internal team & client sign-off walkthroughs (`apex-setup`)
 When summarizing a newly built workspace for non-technical co-founders, creative directors, or clients:
-- **Lead with safety:** State clearly in the opening lines that **everything is in draft mode and nothing is live yet**.
+- **Lead with actual status:** Separate existing live, paused, off, proposed and newly drafted items. Say what changed and what did not. Never claim an entire workspace is in draft without checking it.
 - **Tell one chronological customer story**, not a dump of tool calls: discovery link → site experience/test → signup → automated follow-ups → repeat conversion → safety rails (holdout, quiet hours, daily caps).
 - **Link every step to its real verified Apex screen** (appending `?workspace=<workspace_key>`) and live `_apex_preview` links so stakeholders can self-serve.
 - **Close with role-specific review asks** (e.g. brand/creative checks on visuals and copy vs. founder sign-off on flows and go-live).

@@ -7,13 +7,19 @@ description: Design, instrument, and analyze experiments with Apex — code expe
 
 Apex treats experiments as part of a scientific loop: **beliefs → hypotheses → predictions → experiments → outcomes → updated beliefs**. Your job is to suggest experiments when product or code changes could be validated with data, and to wire instrumentation correctly.
 
-## Pre-experiment epistemic check (Apex Belief Spec)
+## Pre-experiment epistemic check (Apex Spec by industry + workspace history)
 
-Before calling `create_experiment`, inspect the workspace's belief graph and canonical library first (see the **apex-belief-spec** skill):
+Start with `get_authoring_brief({ goal })` in the confirmed workspace. Name the decision, what is already known and what could change the decision. An unavailable check is not an empty result. Then follow the applicable surface recipe below. Never create or activate a live experiment for an audit.
 
-1. Call `list_beliefs` and check `apex://calibration` so you never repeat a contradicted test or ignore competing claims.
-2. Call `list_belief_library` (or `reconcile_belief` for a custom claim) to link an existing belief or adopt a canonical belief (`adopt_belief` or `canonical_belief_id` on `create_experiment`) and inherit orthogonal guardrails.
-3. Record typed relationships (`link_beliefs` with `provenance: "inferred"`) when a test refines, competes with, or follows up an earlier belief, and pass an `intervention` snapshot (`change_class`, `mechanism`, `control_summary`, `variant_summary`) so pre-registration freezes both belief and intervention context.
+1. **Pull the industry Apex Spec first (events + canonical beliefs).**
+   - Call `get_event_spec({ vertical, site_kind, surface })` and `list_key_events` so every goal, guardrail, trigger, and conversion uses the workspace's canonical vertical vocabulary (for example gaming `kyc_verified` / `contest_entered` / `play_verified`, SaaS `subscription_event`, ecommerce `order_placed` / `return_requested`, marketplace `transaction_completed`) instead of invented event names.
+   - Call `list_belief_library` for the industry and relevant surface. `ready_today` means measurable, not proven. Adopted canonical beliefs start untested. Inspect missing event notes, prefilled Key Events, occurrence scope and independent guardrails.
+2. **Pull the workspace's historical beliefs and past tests.**
+   - Call `list_beliefs`, following the returned offset for more pages. Review direct vs. indirect evidence, contrary results, canonical IDs and calibration. No evaluated predictions means unknown calibration.
+   - Call `plan_experiment` with the goal, belief, target surface/URL, and primary metric to inspect `sameClaimOnFile`, `relatedBeliefs`, `pastTests`, and statistical `feasibility`. Never repeat a contradicted test blindly or create a duplicate belief when a matching historical belief is already on file; link it (`belief_id`) or resolve contested evidence explicitly.
+3. **Adopt, reconcile, and link cleanly.**
+   - If testing a canonical industry belief, adopt it (`adopt_belief` or `canonical_belief_id` on `create_experiment`). If testing a custom claim, call `reconcile_belief` first to see whether it matches, refines, or contradicts a canonical or historical belief.
+   - Record typed relationships (`link_beliefs` with `provenance: "inferred"`) when a test refines, competes with, or follows up an earlier belief, and pass an `intervention` snapshot (`change_class`, `mechanism`, `control_summary`, `variant_summary`) so pre-registration freezes both belief and intervention context.
 
 ## Grounded experiments — never invent claims
 
@@ -121,7 +127,7 @@ Interactive flows: MCP prompts `new-experiment` and `experiment-review` orchestr
 For experiments that run inside an Adaptive Journey (control vs variant email/comm content) — or any unified experiment surface — use the cross-surface tools:
 
 - `get_experiment_results` — computed results + the readiness verdict (`collecting | decisive | inconclusive | guardrail`). Check this before promoting: only `decisive` means a confident winner.
-- `promote_experiment_winner` — re-verifies the readiness gate server-side, writes the winning variant's content into the canonical communication as a new version, and archives the losers. Pass `force: true` only to override Apex's call deliberately. It never overrides a page that changed mid-run, a broken split, or a test Apex marked invalid.
+- `promote_experiment_winner` re-verifies readiness. Ask for explicit approval on the exact winner. Never force a verdict or record an automatic outcome twice.
 
 Journey-arm experiments are authored in the journey canvas (Experiment step) and launched on journey publish. They can also start from the communication side — see below.
 
@@ -283,7 +289,24 @@ Before proposing or creating any experiment, run `plan_experiment` with `goal`, 
 
 ## Staging draft messaging experiments on Adaptive Journeys
 
-Messaging A/B tests (email, push, in-app) can be staged in full draft without publishing live. Author the base letter and variants (`create_communication` / `add_communication_variant` / `edit_communication`), then attach them to a draft Adaptive Journey with `add_journey_step({ journey_id, kind: "experiment", comm_id, belief_id, hypothesis, prediction, goal_event_name })` or convert an existing draft send step with `set_journey_experiment`. Apex immediately materializes a linked `draft` `journey_arm` experiment visible on `/dashboard/experiments?status=draft` with side-by-side Control vs. Variant A previews, and promotes that exact record in place to `running` when the owner later publishes the journey.
+On a **never-published** Adaptive Journey, adding a variant to a letter already used by a Send stages a linked Experiment. This does not change a published, paused or archived journey. When attaching a letter that already has variants, use `add_journey_step` with `kind: "experiment"` or `set_journey_experiment`. Check `journeySync.issues`, `get_journey` and `/dashboard/experiments?status=draft` before saying the draft exists. A failed sync is not a reason to publish. Reopen the saved draft and reconcile before creating anything else.
+
+## Per-surface experiment recipes
+
+Compare one change against Control. Before launch record the hypothesis, predicted direction and magnitude, independent guardrail, sample floor and stopping rule. Use `plan_experiment` with `primary_metric_key_event_id` when available; preserve `primary_metric_occurrence_scope: "first_ever"` for a first qualifying outcome. Do not substitute a workspace-wide purchase rate for a missing baseline. Website and mobile code use fixed `traffic_split`; adaptive allocation belongs to message experiments. Promotion serves a winner. Graduation is a separate approved change to code that must keep the exact winning key, even when it is Control.
+
+For an experiment **inside a journey**, `first_ever` is planning evidence only. It cannot be saved as a journey metric. Targeting people with no prior qualified reach and exiting on the matching Key Event is useful, but the test counts qualifying outcomes within its window. If the owner requires a lifetime-first metric, stop and explain the difference. Do not substitute an ordinary count or omit a paid condition.
+
+For a never-published journey set `set_journey_goal` first. `add_communication_variant` copies Control. Use `edit_communication` with the returned `variant_key` to create a real difference. Inspect the saved `get_journey` step; use `set_journey_experiment` to specify `goal_key_event_id`, `belief_id`, `hypothesis`, `prediction`, `runtime_days` and `min_sample_per_arm`. Show the direct draft links. Letter publication and journey publication require separate approval. Never launch unpublished copy. Review `publish_journey` with `confirm_live: false` again after letter publication. Use the reviewed `review_revision` for an approved launch. A live host uses the compete path above.
+
+1. **Web Code (`surface: "web"`):** Create via `create_experiment` with `target_url` on a named workspace host and optional `target_anchor`. For SSR frameworks (Next.js via `@apex-inc/next`, Remix), resolve the server arm on the document request and pass it into `<ApexProvider assignments>` or `useApexVariant(id, { initialVariant, search })`. Capture both arms on localhost via `?_apex_preview=control|variant_a&_apex_exp=<id>` and attach with `attach_experiment_asset` before launch; confirm non-zero visual diff.
+2. **Web Snippet (visual editor):** Author DOM edits in the Apex visual editor for live public pages without code deploys. Never mix snippet mutations with a React hook on the same element. Verify distinct rendered screenshots before activating so identical arms are caught immediately.
+3. **Mobile App (`surface: "mobile"`):** Follow apex-mobile-measurement. On Capacitor read `{ variant, eligible }` from `Apex.getVariant({ experimentId })`. Render Control if ineligible. Verify both debug screens on device. Check real assignments only after approved activation.
+4. **Email A/B:** Judge on downstream completion, not opens. Compare one framing or structural change, using real visuals, the default theme and personal fallbacks. Preview every arm with `preview_communication({ communication_id, variant_key, version: "draft" })`, including a missing-name case.
+5. **Mobile Push A/B (`journey_arm` / `mobile_push`):** Isolate push-only tests behind a `Branch (reachable_on: "mobile_push")` BEFORE sending so unreachable people never dilute exposure counts. Keep `push_title` under 45 chars and `push_body` under 110 chars, plain text only, with verified `push_tap_url` on the workspace's active custom link domain (`get_link_domain`). Never use bare `{{first_name}}` without a fallback in a push title.
+6. **In-App Inbox A/B:** Choose `channels: ["inbox"]`. Plain text only (`in_app_title`, `in_app_body`) and a verified `in_app_tap_url`. Measure downstream feature completion. For Web Push use `web_push` with its own subscription and destination check.
+7. **Channel A/B:** Use `test_mode: "channels"`, `channels: ["email","mobile_push"]` and `fixed_variant_key: "control"` on `set_journey_experiment`. Each arm delivers exactly one distinct channel. Verify reachability on both. A sequence of several sends isn't a channel experiment.
+8. **Ad Holdouts (`surface: "paid_channel"`):** Judge installs by the exclusion contract, not a website Key Event. Preview network changes before approval. Meta and TikTok support Apex attachment, Google requires manual exclusion. Report both lane rates only when `verify_ad_exclusion` confirms attachment.
 
 ## Related
 

@@ -7,7 +7,7 @@ description: Set up Apex in a repo from the editor. Sign in by browser approval,
 
 The owner should be looking at live data a few minutes after asking. They only open a browser when a person has to sign in, pay, or own a console or DNS.
 
-Three rules hold the whole way:
+Four rules hold the whole way:
 
 - **No tool marks a step done.** Steps finish when the real thing happens: the name is saved, events arrive, the domain verifies. If a step looks stuck, the thing it waits on has not happened.
 - **The owner's "no" is theirs.** Record a skip or decline only after they say so, in their words.
@@ -17,10 +17,10 @@ Three rules hold the whole way:
 The same steps run as the `/setup-apex` prompt.
 
 ## 1. Sign in
-Call get_setup_state. If Apex is not connected yet, the reply carries an approval link: show it, call wait_for_apex_approval, then carry on. Sign-in is browser approval only. Never ask for, paste, or save an API key to set up. If a reply starts with APEX_WAITING_FOR_ACCESS, say so in one sentence, give the link it names, and stop.
+Call get_setup_state. Hosted chat is already signed in: confirm the workspace with list_workspaces, skip editor login and hand off repository steps if you cannot see the code. In the local editor, if the reply carries an approval link, show it, call wait_for_apex_approval, then carry on. Never ask for, paste, or save an API key to set up. If a reply starts with APEX_WAITING_FOR_ACCESS, give the link it names and stop.
 
 ## 2. Which workspace is this repo
-Read .apex/workspace.json. If it exists, switch_workspace to its workspace_key. If not, look for an Apex snippet or SDK workspace key in the code; that key is the workspace, and you write the file. If neither, ask the owner once: one of their workspaces (list_orgs shows them by organization), a new workspace in one of their organizations (create_workspace), or a separate company (create_organization). Ask "separate company, or another site of the same business?" before creating either. Write and commit the file. Every setup reply names the workspace it wrote to; if it is not this repo's workspace, stop and switch.
+Read .apex/workspace.json. If it exists, switch_workspace to its workspace_key. If not, look for an Apex snippet or SDK workspace key in the code. If neither exists, ask the owner once: an existing workspace (list_orgs shows them by organization), a new one in an existing organization (create_workspace), or a separate company (create_organization). Confirm before creating either. Save the binding on approved setup work; commit only with permission. Every setup reply names the workspace it wrote to; if it is not this repo's workspace, stop and switch.
 
 ## 3. Name the workspace from the repo
 If get_setup_state shows first-run incomplete, name the merchant before inventing events. Read the repo (package name, README, site config) and propose the organization name, workspace name, what the organization does, how people convert, and the website. Confirm with the owner, then save with update_organization and update_workspace. Set site_install to codebase when you install from this repo.
@@ -43,8 +43,8 @@ An event name in get_wiring_status is not coverage. A website hit or another scr
 
 For example, a tap on Save in a product sheet is not the Save button on a list. Check the installed plugin before using `data-apex-event`, `data-apex-section` or `data-apex-scroll`. Verify each action in a short time window with `apex_recent_events`, then inspect a safe test `event_id`. A missing build number or an ambiguous trace means unverified. Do not turn on capture, trigger purchases or send ads to prove setup.
 
-## 5. Pick what counts as a conversion
-Ask the owner which event is the sale, signup, or lead that matters. Save it with create_conversion and set_primary_conversion. That makes it the workspace's main goal, the one Home and Attribution count.
+## 5. Check what the business counts
+Read list_key_events and get_authoring_brief first. Check the conditions, scope and actual arrivals. Reuse the matching Key Event. Only with the owner's approval use create_key_event for a missing outcome or update_key_event to change the main one. Reporting never changes the main Key Event.
 
 For Engagement, read `get_wiring_status` first. Show the owner what counts as active across surfaces (Web, Mobile, Server, MCP / AI editors), what counts as one-time activation, the Dormant and Churn day lines (defaults: 14d/30d SaaS/Gaming/Mobile/Other, 21d/45d Agency, 30d/60d Marketplace, 30d/90d E-commerce), and which Key Events are left out. Every vertical ships a zero-config **Reference Standard Engagement Blueprint** — if a workspace drifted (for example, counting only one-time setup milestones instead of recurring usage), offer `set_engagement_analytics({ apply_reference_blueprint: true })` or adjust `dormant_window_days` / `churn_window_days` / `qualifying_key_event_ids` / `activation_key_event_ids` after the owner agrees. Read `get_wiring_status` again. A saved selection isn't proof it's counted: if the reply says conditioned Key Events are left out, explain that. Never replace a condition with its bare event name.
 
@@ -66,10 +66,10 @@ Confirm the workspace, then run `audit_workspace_adoption` once as an administra
 When the next step needs a person (payment, an ad or app store console, DNS, legal acknowledgements), give the link and the reason from the checklist and wait. Use start_integration_install for GitHub, Stripe, ad platforms, and Google Analytics; it polls until connected. After ads are connected, make a paid Apex Link before inventing UTMs. Checklist links open a focused single-step screen in Apex and tell the owner when to return to the editor. Apex sends nothing to an ad platform until someone says whether another tool already sends there. Read get_conversion_source_of_truth first: Apex has already checked the website's tags, Tag Manager, and what each connected platform receives, and each finding names the other senders, how to turn each off, what Apex couldn't see, and a suggested answer. Check the repo for AppsFlyer, Adjust, Branch or Singular, show the owner the suggestion, and record their pick with set_conversion_source_of_truth. A suggestion is not an answer. After they turn a sender off, run recheck_ad_senders. If the app already uses AppsFlyer, record AppsFlyer as the sender for its networks before wiring ad sends, then follow get_mmp_migration: keep AppsFlyer in the app until its remove step, and use the event names and SKAN report address it gives.
 
 ## 8. First value
-Once events are live, show the owner what arrived with apex_recent_events, and give them the live stream link it returns so they can watch their own site talk to Apex. Then propose exactly one first step from what you learned about the organization: one experiment with plan_experiment, or one message with recommend_communications. Say why it fits this workspace in a sentence. Create nothing live without the owner's yes; a draft they can open is fine.
+Show actual arrivals with apex_recent_events and its live stream link. Read the industry event and belief Spec with get_event_spec and list_belief_library. Compare list_key_events, list_beliefs and plan_experiment against past tests, calibration and reachable volume. Library ideas are not evidence. Propose one feasible experiment or use recommend_communications for a draft message. Explain why. Get approval before creating drafts, and separate approval before publishing.
 
 ## Handing off drafts to a team or client
-When presenting a newly wired workspace and its draft experiments, emails, journeys, or milestones to non-technical co-founders, creative leads, or clients, follow the **apex-messaging-craft** skill to write a plain-English, verified click-through walkthrough (leading clearly with "everything is in draft mode and nothing is live yet").
+Follow **apex-messaging-craft**. Separate existing live programs from proposed improvements and saved drafts. Link to the actual workspace. Never claim everything is off without checking. Before new work read the relevant guide via `get_apex_skill` for Segments, mobile measurement, revenue and economics, or Attribution and Campaigns.
 
 ## Vertical onboarding and starter bundles
 - Before guessing vertical, pixels, or mobile apps on a new workspace, call `check_website({ url })` to inspect the live homepage for analytics tags, CMS, iOS/Android App Store links (`recommendMobileMeasurement`), and a suggested vertical.
@@ -77,11 +77,11 @@ When presenting a newly wired workspace and its draft experiments, emails, journ
 - When launching a Partner Program, call `list_partner_program_templates` first so you start from the same vertical defaults shown in Set up Apex.
 
 ## Visual approvals in the editor
-Visual drafts stay in the editor instead of forcing a browser hop — and nothing public goes live until the owner sees how it looks and explicitly says yes:
+Use the returned marketplace card when available. For letters, Adaptive Journeys and Smart Banners give the direct Apex preview or editor link. Nothing goes live until the owner sees how it looks and explicitly says yes:
 
 - **Draft first, publish after approval.** `create_partner_program` creates a paused draft by default (`status: "paused"`, hidden from the marketplace). `create_journey_from_template` and `edit_communication` keep letters in draft until `publish_journey` / `publish_communication`. `set_smart_banner` accepts `dry_run: true` to review proposed copy before turning it on. Never set a partner program live (`update_partner_program` with `status: "active"`), publish an email/journey, or turn on a Smart Banner without the owner's approval first.
 - **Partner program cards inline + Apex UI link for everything else.**
-  - **Partner programs:** Most coding editors pass MCP `image` tool results only to the model, not inline to the user. Always show the partner program preview directly in chat: render an interactive **Marketplace card / Terms and codes** preview if your editor supports inline HTML visuals (like Cursor's `/visualize`), or embed the returned local `preview_image_path` with `![Preview](<preview_image_path>)`. Also include the direct Apex UI link (`/dashboard/partners/<id>`) so the owner can open and edit the partner card in Apex if they want.
+  - **Partner programs:** Show the Marketplace card and Terms and codes preview, or embed the returned `preview_image_path`. Also include the returned edit link (`/dashboard/partners/programs/<id>/edit`). Pass `updates: { status: "active" }` only on approval.
   - **Emails, Adaptive Journeys, and Smart Banners:** Do not try to redraw these in chat. Apex already renders light/dark mode, email client previews, the visual journey canvas, and Smart Banner settings (plus live dev-site rendering). Give a crisp summary and hand the owner the direct Apex UI link returned by the tool.
 
 ## Things that look done and are not

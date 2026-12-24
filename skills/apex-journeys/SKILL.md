@@ -5,7 +5,7 @@ description: Help users design, audit, and ship Adaptive Journeys — multi-step
 
 # Apex Journeys (MCP)
 
-Journeys are multi-step communication sequences with waits, branches, and exit rules. A single `send_email` is a Communication; a `send_push → wait 1h → send_email → wait 24h → send_email` is a Journey.
+An Adaptive Journey is a path, not a stack of messages. Start with `get_authoring_brief`, `get_journey_funnel_coverage`, `list_journeys` and `get_journey` in the confirmed workspace. Name who starts, the outcome, what stops each follow-up and the evidence for the timing. Reuse the path already doing the job.
 
 The single hardest thing about journeys is **knowing when to stop**. The vast majority of lifecycle programs that look broken to end users are journeys that fired a "you forgot something" message after the user already came back. This skill makes exit rules a first-class concern.
 
@@ -33,8 +33,10 @@ The single hardest thing about journeys is **knowing when to stop**. The vast ma
 | `add_journey_exit` | Add an exit rule to a journey draft. Use when the user (or you proactively) decides a journey needs a new exit trigger. |
 | `remove_journey_exit` | Remove an exit rule from a journey draft. |
 | `set_journey_trigger` | What starts the journey: one event (`event_name`), or reaching a key event (`key_event_id`). A key event start counts every event that reaches it, from publish on; people found later in their history never start it. |
-| `set_journey_goal` | Set what the journey aims at: a key event (`key_event_id`, preferred) or one event (`event_name`), reached within `window_days` (default 14). Calibrated impact and the tests inside the journey are judged on it. See apex-integration-cookbook → "Nurture leads until they qualify". |
-| `add_journey_branch` | Split the flow on one condition and send a different letter to each side. The condition is an attribute, an event (fired / not fired in a window), a key event (`key_event_reached` / `key_event_not_reached` with `key_event_id`, optional `window_days` and `scope: "account"`), or how they responded to the letter the journey just sent (`letter_opened` / `letter_clicked`, waiting `wait_days`, default 3). |
+| `set_journey_goal` | Set what the journey aims at: a key event (`key_event_id`, preferred) or one event (`event_name`), reached within `window_days` (default 14). Calibrated impact and the tests inside the journey are judged on it. See apex-integration-cookbook -> "Nurture leads until they qualify". |
+| `add_journey_step` | Insert a `wait` (`duration` or `until_event`), `send`, or `experiment`. At a fork, pass `after_step_id`. For an experiment set `comm_id`, `goal_key_event_id` or `goal_event_name`, `belief_id`, `hypothesis`, `prediction`, `runtime_days` and `min_sample_per_arm` from the plan. |
+| `set_journey_experiment` | Convert an existing draft `send` step into an `experiment` step (or update its arms, belief, hypothesis, and optimization goal). Materializes a linked Draft Experiment on `/dashboard/experiments?status=draft` immediately. |
+| `add_journey_branch` | Split the flow on one condition and send a different letter to each side. The condition is an attribute, reachability (`reachable_on: "mobile_push"`), an event (fired / not fired in a window), a key event (`key_event_reached` / `key_event_not_reached` with `key_event_id`, optional `window_days` and `scope: "account"`), or how they responded to the letter the journey just sent (`letter_opened` / `letter_clicked`, waiting `wait_days`, default 3). |
 | `get_journey_funnel_coverage` | The funnel, which gaps have a journey, and every goal overlap: two things aiming at the same goal. Read it before creating a journey or a Milestone. |
 | `publish_journey` | Dry-run first. It names any goal overlap and will not publish over one until the owner says to run both (`confirm_goal_overlap`). |
 | `audit_journey_exits` | Sweep across all published marketing journeys and find ones missing purchase exits. Run this proactively when a user mentions journeys, cart recovery, or marketing programs. |
@@ -44,29 +46,43 @@ The single hardest thing about journeys is **knowing when to stop**. The vast ma
 
 ### A journey is just steps with edges
 
-Each step is one of: `send_email`, `send_push`, `send_sms`, `wait` (`fixed` or `until_event`), `branch.condition`, `goal`, or `exit`. Edges describe which step runs next. The runtime (a Step Functions state machine per execution) advances pointers and emits events.
+Follow the edges from the trigger through each `send`, `experiment`, `wait`, `branch`, `webhook` and `exit`. Duration waits use `duration_iso`. An event Wait can resume immediately for someone who already finished. Don't assume a webhook delays a message.
+
+### Canonical journey architectures (never stack back-to-back sends)
+
+Design every multi-channel journey so one person never receives an email and a push in the exact same millisecond:
+
+1. **Onboarding Activation (linear with exit):**
+   Trigger on signup, set the goal and its Exit Rule, then send a welcome. Wait until the Key Event (deadline P2D). Completion goes to Exit. Put a follow-up only on `arm: "deadline"` for someone still eligible. Base the deadline on stage velocity; do not invent urgency.
+2. **Push-First Channel Fork (mobile apps):**
+   Use `add_journey_branch` BEFORE sending, with `condition: {kind: "reachable_on", channel: "mobile_push"}`, `when_true_comm_id`, `when_false_comm_id`, `when_true_channels: ["mobile_push"]` and `when_false_channels: ["email"]`. Check permission and email availability separately. Use each returned `when_true_step_id` or `when_false_step_id` as the `step_id` for `set_journey_experiment`. Then insert the Wait with `after_step_id` set to the exact message ID. Use the new Wait's ID for its follow-up. Read back both paths.
+   - True branch (push-reachable): `Push Experiment (mobile_push) -> Wait (P1D) -> Email Fallback Experiment (email) -> Exit`
+   - False branch (no push token): `Email Experiment (email) -> Wait (P3D) -> Follow-up Email -> Exit`
+   Putting `Send Email -> Branch (reachable_on: "mobile_push") -> Send Push` with zero `Wait` blasts push-enabled people on two channels at once and triggers the `back_to_back_sends` warning on `publish_journey` dry-run.
+3. **Automatic draft `Send -> Experiment` upgrade:**
+   Set the journey goal **before** adding variants. Adding one to a letter already on a never-published Send stages an Experiment. The new column starts as a copy: edit it, compare what the selected channel renders, check `journeySync.issues` and read back the linked draft ID. If the letter already had variants before attaching it, use an Experiment step explicitly. Clearing all variants restores the Send except for channel and holdout experiments. A running, paused or archived journey is not rewritten. For an already published host, follow the separate compete workflow in apex-experimentation.
+4. **Regulated / real-money gaming gating:**
+   Require boolean `paid_eligible == true` on every route into paid offers. Use a positive entry Segment, recheck before delayed offers, and keep self-exclusion and consent in force. Geography or verification alone is insufficient. No offers aimed at losses. See apex-segments.
+   For a first paid entry use a conditioned Paid entry Key Event, not an unfiltered contest entry. Require no prior qualified reach at entry and exit on a qualified reach. `plan_experiment` can assess a `first_ever` claim, but journey goals and message experiments count qualifying events in the window. Targeting first-time players is not a lifetime-first metric. If that distinction matters, report the limitation before drafting.
+
+### Mandatory pre-authoring & pre-handoff checklist (before asking the owner to publish)
+
+**Before drafting steps or experiments:**
+- **Pull the industry Apex Spec first:** Call `get_event_spec({ vertical })`, `list_key_events`, and `list_belief_library`. Check actual arrivals and conditions. A library belief is an untested candidate, not evidence. Don't use a bare event that includes free activity to judge paid entries.
+- **Pull workspace historical beliefs before creating any Experiment step:** Call `list_beliefs` and `plan_experiment` to inspect what this workspace has already tested or proven (`sameClaimOnFile`, `relatedBeliefs`, `pastTests`, statistical `feasibility`), then attach the matching `belief_id` (or `adopt_belief`) to every `experiment` step.
+
+**Before handing any draft to the owner for sign-off:**
+1. **Dry-run first:** `publish_journey({ journey_id, confirm_live: false })` returns warnings and a `review_revision` when valid. Explain blockers separately from `back_to_back_sends`, `send_step_has_variants`, `missing_goal_exit_rule`, `bare_personal_token`, `identical_variant`, unheard events and goal overlaps. Don't publish a letter to clear a blocker without approval. Re-run after edits. Pass the exact reviewed revision with `confirm_live: true` only after separate launch approval. A changed revision needs a fresh review.
+2. **Exit rules on every multi-step journey:** Confirm `list_journey_exits` includes the goal Key Event (and purchase/self-exclusion/cleared-cart exits where relevant) so early converters stop receiving follow-ups.
+3. **Guardrails verified:** Call `get_messaging_guardrails` and confirm active daily/weekly caps, quiet hours, and global holdout.
+4. **Every letter previewed:** `preview_communication({ communication_id, variant_key, version: "draft" })` for Control and every variant. Check each enabled channel and destinations. Repeat with missing optional fields. Use `{{first_name ?? "there"}}` or omit the name.
+5. **14-day walkthrough:** Run `simulate_inbox` with `include_drafts: true` on each reachable and unreachable path, early completion, opt-out and holdout. This models possible paths, not every arm or proof of delivery. Check the saved graph and preview every arm separately.
 
 ### Exit Events are journey-level, not step-level
 
-Exit rules are declared once at the journey level and apply to every in-flight execution. When a matching event fires for the executing subject, the matcher halts the execution **regardless of which step it was on**.
+Exit Rules apply across the journey. A Milestone's own completion stops Nudges but allows its Celebration. Other exits and opt-outs still apply. Don't add a second completion exit that stops the Celebration.
 
-```ts
-journey.exitEvents = [
-  {
-    id: "exit-cart-purchased",
-    eventName: "in_app_purchase",
-    description: "Stop messaging if the user completes a purchase",
-    enabled: true,
-  },
-  {
-    id: "exit-cart-cleared",
-    eventName: "cart_snapshot",
-    guard: { kind: "compare", path: "itemCount", op: "==", value: 0 },
-    description: "Stop messaging if the cart was emptied (not via purchase)",
-    enabled: true,
-  },
-];
-```
+Use `list_key_events` for the exact purchase outcome, then `add_journey_exit({ journey_id, key_event_id, label: "Purchased" })`. For a single event, resolve its ID with `list_trigger_contracts` and pass `trigger_contract_id` instead. The tool accepts neither an event name nor a custom guard. Never add an unconditional `cart_snapshot` exit: it would also stop on an item added. Use a verified cleared-cart outcome, or review the template's existing conditional rule.
 
 When teaching users, this is the mental model:
 
@@ -91,9 +107,7 @@ add_journey_branch({ journey_id, after_step_id: "<the welcome send>",
 
 ### Send-time gate is authoritative
 
-Even if the stream-based exit matcher misses an event (race conditions are rare but possible), every `send_*` step re-checks exit rules immediately before firing. This is the guarantee Apex makes to its users: **if an exit event has fired by the moment we send, we will not send**.
-
-You can mention this to users; it removes a class of "what if the event arrived 2ms before send?" worries.
+Send and Experiment steps check received exit events before delivery. A late or missing event cannot stop a letter already sent. Confirm event timing, identity and the actual exit in History before claiming suppression.
 
 ### Two things aiming at the same goal
 
@@ -160,11 +174,11 @@ Recent entries and History show the decision, including partial sends. The audit
 
 `/api/journeys/[id]/calibrated-impact` exposes:
 
-- `triggered_exposed_exited_before_send` — how many people exited before any message went out. **A healthy cart-recovery journey will have this > 0**: it's the number of customers Apex protected from a stale message.
-- `converted_exposed_messaged` — converted users who received at least one message. This is the honest "did the message contribute?" denominator.
-- `messagedLift` — calibrated lift restricted to messaged subjects.
+- `triggered_exposed_exited_before_send` counts exits before the first message. Zero can mean no one qualified, no event arrived or the rule missed them.
+- `converted_exposed_messaged` counts conversions among people sent a message. It is not a denominator.
+- `messagedLift` describes the messaged subset, which can differ from people who never got the message.
 
-When discussing journey performance, lead with `messagedLift`, not raw conversion.
+For incremental impact use the assigned groups including non-recipients, with uncertainty, sample size and holdout coverage. A messaged-only comparison cannot establish causality.
 
 ## Tool Invocation Order
 
@@ -174,11 +188,11 @@ This is the canonical journey-skill workflow. **Always involve apex-communicatio
 
 ```
 1. list_journeys → check if a cart-recovery journey already exists
-2. If not, recommend the mobile-cart-recovery template (it's seeded in Apex)
-3. Ensure communications exist: hand off to apex-communications.recommend_communications + generate_communications for the cart-recovery push and email
-4. Confirm exit rules: add_journey_exit for in_app_purchase, cart_snapshot itemCount==0, and checkout_completed
-5. list_journey_exits to confirm
-6. Walk the user through the apex.trackCart helpers their app needs to call (see apex-growth-tracking for the SDK shape)
+2. Inspect funnel gaps and the workspace's purchase Key Event. Reuse existing coverage.
+3. With approval, draft the path and letters using apex-communications. Verify each cart destination.
+4. Stop on a qualified purchase or a verified empty cart. Never treat checkout started as paid.
+5. list_journey_exits to confirm. Simulate added, cleared, purchased and still open carts.
+6. Check the installed tracking helpers and actual item counts before proposing new wiring.
 ```
 
 ### "Send new installers a first letter" (mobile-install-nudge)
@@ -192,10 +206,9 @@ The first install letter is a seeded template, not a journey to author from scra
 2. list_journeys → is a mobile-install-nudge journey already there? Turning it on twice sends two letters.
 3. create_journey_from_template({ template_id: "mobile-install-nudge" }) → a draft with the trigger, wait,
    exit and send already in place. Do not add_journey_step; review with get_journey.
-4. Reach is honest by construction: push goes to the device token, so an installer with no account still gets
-   it; email only goes to people the workspace already knows. Say that — "everyone who installs gets the push;
-   only known people also get the email."
-5. publish_journey (after check_live_tests). Sends bill the communications meter.
+4. An install does not prove current permission, a usable token, email or marketing consent. Check each.
+5. Validate with confirm_live: false. After check_live_tests and owner approval, use the reviewed
+   review_revision to publish. Sends bill the communications meter.
 ```
 
 The setup step in the dashboard does steps 1–5 in one click with a reach preview; prefer sending the owner there when they are not in the editor.
@@ -209,7 +222,7 @@ A journey that starts when someone joins a segment starts only people who join f
    Tell the owner that number in plain words.
 2. Only after they say yes: start_people_already_in_segment({ journey_id, confirm: true }).
    They start within a minute, once each. Nobody the journey ran for in the last 90 days starts again.
-3. On a draft, publish_journey({ journey_id, confirm_live: true, who_starts: "everyone_already_in" }) does
+3. On an approved draft, publish_journey({ journey_id, confirm_live: true, review_revision, who_starts: "everyone_already_in" }) does
    both at once. Ask first; the default is from now on.
 4. A Milestone's journey refuses: the Milestone's own "Who starts" choice decides.
 ```
@@ -241,7 +254,7 @@ A journey that starts when someone joins a segment starts only people who join f
 
 ```
 1. get_contact_cart(contact_id=...) → check current cart state (itemCount, lastEventId)
-2. If cart.itemCount === 0, the exit rule fired — that's correct behavior
+2. If cart.itemCount === 0, check History for the exit. An empty cart alone is not proof.
 3. If cart still has items, get_journey(journey_id) and verify the wait duration + exit rules
 4. Check calibrated-impact for triggered_exposed_exited_before_send count
 ```
@@ -251,7 +264,8 @@ A journey that starts when someone joins a segment starts only people who join f
 ```
 1. list_journeys → find the onboarding journey id
 2. list_journey_exits(journey_id) → see what already exits
-3. add_journey_exit({journey_id, event_name: "onboarding_completed", description: "User finished setup before wait expired"})
+3. Find the matching Key Event with list_key_events; otherwise resolve a single event with list_trigger_contracts.
+4. After draft approval: add_journey_exit({ journey_id, key_event_id, label: "Finished setup" })
 ```
 
 ## Proactive Behavior
@@ -264,7 +278,7 @@ After helping a user generate a single communication, ask whether it's part of a
 
 ### When the user mentions a wait, delay, or "after X hours"
 
-Anything with a wait needs exit rules. Don't ship a journey without them.
+For each delayed follow-up, identify what would make that message stale. A Wait that leads only to Exit needs no extra rule.
 
 > "I set up the journey with a 1-hour wait before the next message. Before we publish, let me add exit rules so we stop messaging anyone whose cart is purchased or cleared during that hour."
 
@@ -274,7 +288,7 @@ Run `audit_journey_exits` proactively at the start of any conversation about jou
 
 ### When staging a messaging A/B test on a draft journey
 
-Never publish a journey or communication just to make a messaging experiment appear on `/dashboard/experiments?status=draft`. Use `add_journey_step({ journey_id, kind: "experiment", comm_id, goal_event_name, belief_id, hypothesis, prediction })` to add a staged experiment step, or `set_journey_experiment({ journey_id, step_id, comm_id, ... })` to convert an existing draft `send` step into an `experiment` step. Both read published or draft communication variants, materialize a linked `draft` `journey_arm` experiment immediately on `/dashboard/experiments?status=draft` (with Control vs. Variant A previews), and promote that exact record in place when the owner later publishes the journey.
+Never publish a letter or Adaptive Journey to make a draft test visible. Follow the never-published workflow above, verify the step and linked draft on `/dashboard/experiments?status=draft`, and resolve any `journeySync.issues` before handing off.
 
 ### When the user asks "should I send this?"
 
@@ -284,9 +298,9 @@ If the answer involves a wait, the real question is "what should stop this from 
 
 | Mistake | What to say |
 |---|---|
-| Cart-recovery journey with no exit on purchase | "Add an exit on `in_app_purchase`. Without it you'll message buyers after they bought." |
+| Cart-recovery journey with no exit on purchase | "Use the shop's qualified purchase Key Event. Otherwise a buyer may get another reminder." |
 | `wait.fixed` for cart abandonment | "Use `wait.until_event` with a deadline. That way the wait ends as soon as the user comes back, not on a fixed timer." |
-| Exit rule with no `guard` on `cart_snapshot` | "`cart_snapshot` fires whenever the cart changes, including adds. Add a guard like `itemCount == 0` so you only exit on a cleared cart." |
+| Unconditional exit on `cart_snapshot` | "This stops on any cart change. Verify the empty-cart rule before publishing." |
 | Same exit rule on multiple journeys, hand-managed | "Apex doesn't share exit rules across journeys, but the underlying event matches the same. Each journey gets its own copy — that's fine." |
 | Disabling all exit rules to "always send" | "If you want to always send, remove the wait. Don't disable exits and keep the wait — you'll re-create the original problem." |
 | A second journey or Milestone with the same goal | "Both aim at a deposit. You can run both. Let's preview what one player would get before publishing." |
@@ -311,7 +325,7 @@ but snake_case is canonical and what the schemas advertise.)
 
 ## Resources
 
-- `apex://journeys` — current journeys list with exit-rule counts (if available as an MCP resource)
+- `list_journeys` and `get_journey` show the saved graph and exit rules. `apex://skills/apex-journeys` contains this guide.
 
 ## See Also
 

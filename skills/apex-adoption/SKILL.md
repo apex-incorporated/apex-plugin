@@ -5,6 +5,8 @@ description: Help users set up Apex Adoption — one Milestone per feature, one 
 
 # Apex Adoption (MCP)
 
+Start with `get_authoring_brief`, `get_journey_funnel_coverage`, `list_adoption_milestones` and `get_adoption_milestone`. Reuse a matching finish. Verify it actually arrives for the right person or account. Do not create another Milestone just because its completion event is missing.
+
 Adoption tracks whether each person has finished a Milestone. Every Milestone rides **one Adaptive Journey**:
 
 ```
@@ -90,7 +92,7 @@ Returns one `journey_id` (also `nudge_journey_id` for old callers) and each Send
 
 Params: `action_label`, `gap_hours` or `gap_days`, `nudge_clocks` (each hours or days), `save_not_yet_segment`, `save_done_segment`, `enroll_mode`, `finish_when` (`this_person` or `anyone_here`; event finishes only).
 
-Preview each Communication, then `publish_journey`. Leave the Milestone off until they confirm.
+Always pass `active: false`, `enroll_mode: "future"` and an explicit `scaffold` on a new draft. Preview every letter, including each `variant_key`, and walk the finish, deadline and already-finished paths. A Nudge experiment is still a Nudge; a Celebration experiment is still a Celebration. When a Milestone owns a journey, **publishing that journey turns the Milestone on**. Never publish to preview. Review with `publish_journey` and `confirm_live: false`. Only with approval for those exact recipients and letters, repeat with `confirm_live: true` and `review_revision`. Existing people require their own explicit enrollment choice.
 
 Do not `add_journey_step` send on a compose-built path. Point the existing Send with `set_journey_send`.
 
@@ -135,11 +137,11 @@ Only when they are not using compose:
 ### "Nudge people who haven't run their first report"
 1. `list_adoption_milestones`
 2. `compose_adoption_milestone` with `scaffold: "nudge"`, `enroll_mode: "future"`, hours or days. Leave `active` off.
-3. Preview the Communication. `publish_journey`. Then turn the Milestone on.
+3. Preview the Communication. Show the review link and stop. The approved journey publish turns on the Milestone.
 
 ### "Celebrate when they start their first experiment"
 1. `compose_adoption_milestone` `scaffold: "celebration"` (or `both` if they also want a Nudge).
-2. Preview. Publish. Do not scaffold a Celebration on an event that already has a published operator letter — pass `scaffold: "nudge"`.
+2. Preview and wait for approval. Do not scaffold a Celebration on an event that already has a published operator letter. Pass `scaffold: "nudge"`.
 
 ### "Just track — no letter"
 1. `compose_adoption_milestone` `scaffold: "none"`.
@@ -154,6 +156,14 @@ Pass `save_not_yet_segment: true` (and/or `save_done_segment`) on compose. Names
 
 ### "Put pictures on a Milestone"
 Public page → `recapture_adoption_milestone_stills`. Signed-in page → CLI with `--storage-state` (recipe under Stills). Already have a PNG → `attach_adoption_milestone_still`.
+
+## Funnel Adaptive Journey vs. Adoption Milestone (choose the right object)
+
+Before creating an Adoption Milestone, pull the industry Apex Spec (`get_event_spec({ vertical })`, `list_key_events`) and workspace beliefs (`list_beliefs`, `list_belief_library`) so every milestone tracks canonical vertical habit events rather than ad-hoc names, and draw the clean boundary between core funnel progression and feature/habit adoption:
+
+- **Funnel stage moves** (for example `Signed up -> Verified -> First paid entry`, or `Trial -> Paid`) belong to a **Funnel Adaptive Journey** (`create_journey_from_funnel_gap` or `apply_funnel_stage_bundle`) with `experiment` steps and goal exit rules.
+- **Feature and habit adoption** (for example `Push enabled`, `First invite sent`, `Connected first integration`, `Ran first report`) belongs to **`compose_adoption_milestone`**.
+- **Default secondary pillars to Track-Only (`scaffold: "none"`):** Track every meaningful habit so Adoption Health and Sales/operator cues stay accurate, without blasting new signups with overlapping automated nudges across pillars they have not touched yet. Turn on a Nudge only for the 1-2 highest-leverage habits, or use intent-triggered nudges when someone started a workflow and stalled.
 
 ## Is the finish already covered?
 

@@ -16,7 +16,7 @@ Belief → Hypothesis → Prediction → Experiment → Outcome → Updated Beli
 1. **Belief** — a stated assumption about the business (`"Free trial users who complete onboarding in <24h convert at 2x the rate"`). Has a confidence score (0–1) and evidence arrays (supporting + contradicting).
 2. **Hypothesis** — a testable claim linked to a belief (`"Adding a progress bar to onboarding will increase 24h completion rate"`).
 3. **Prediction** — a quantified expectation: metric, direction, expected change %, confidence, time horizon. Logged *before* the experiment runs.
-4. **Experiment** — a code experiment from the editor, or a snippet experiment from the visual editor. Linked to belief, hypothesis, and prediction.
+4. **Experiment**: code, visual editor, letter, journey step or ad holdout. Match the intervention to a belief, hypothesis and prediction. Check `get_authoring_brief`, `plan_experiment` and `get_experiment_results` before recommending a follow-up.
 5. **Outcome** — classifies the result as `supports`, `contradicts`, or `inconclusive`. Records metric delta and statistical significance.
 6. **Belief update** — Bayesian-style confidence adjustment based on the outcome. Evidence appended. Parent beliefs receive dampened updates (0.3x propagation). A decision ledger entry records the full chain.
 
@@ -28,7 +28,7 @@ Belief → Hypothesis → Prediction → Experiment → Outcome → Updated Beli
 | `start_reasoning` | Guided flow: creates belief + hypothesis + prediction in one step. Same check as `create_belief` |
 | `merge_beliefs` | Two beliefs say the same thing. Folds one into the other with every test, prediction and result; the old id still resolves |
 | `log_prediction` | Record a quantified expectation before running an experiment |
-| `record_outcome` | After experiment completes — updates belief confidence, marks prediction evaluated |
+| `record_outcome` | Only for an explicitly requested manual outcome not already recorded by Apex. Never count a result twice. |
 | `predict_impact` | Before building something — searches past experiments and beliefs for similar changes |
 | `evaluate_feature` | Pre-build decision: should we invest in this? Uses beliefs + experiment history |
 | `list_next_moves` | "What should I do next?" — the one ranked list Home, Attribution and Channels show; names any source or check it couldn't read |
@@ -42,7 +42,7 @@ Belief → Hypothesis → Prediction → Experiment → Outcome → Updated Beli
 | `sync_campaign_platform_tests` | Import native Meta Ads A/B tests and Google Ads experiments into a campaign's Seen stage on demand (also runs automatically during daily ad syncs) |
 | `remove_apex_campaign_member` / `delete_apex_campaign` | Unlink an ad platform campaign from an Apex Campaign or remove the campaign grouping (underlying ads and links stay untouched) |
 | `list_site_pages` | Real pages seen on the site with titles and preview images, for picking a campaign landing page |
-| `get_channel_economics` | "Where should my next dollar go?" — GM-adjusted LTV:CAC, payback, and CAC per acquisition channel, split acquisition vs leverage |
+| `get_channel_economics` | Revenue LTV:CAC, gross profit LTGP:CAC when costs exist, payback and CAC by acquisition channel |
 | `get_growth_reality` | "Is our growth real?" — per-goal lift vs the do-nothing global holdout, with 95% CIs |
 | `create_experiment` (`surface: "paid_channel"`) + `attach_ad_exclusion` + `verify_ad_exclusion` | "Do these ads cause installs?": an Ad holdout on Meta ad sets or Google campaigns; the causal read for a paid channel. On Meta, Apex puts the list on the ad sets itself after the owner has seen the before/after. On Google, the owner adds it as a campaign exclusion and Apex checks it |
 | `get_belief_spec` / `list_belief_library` / `adopt_belief` | Browse the canonical Belief Spec ontology and adopt wiring-ready canonical beliefs as untested |
@@ -201,13 +201,13 @@ Insights are next moves too: read them with `/api/next-moves?source=insight`.
 ## Channel economics (where the next dollar goes)
 
 `get_channel_economics` is Layer 1 of Apex's cross-channel measurement stack
-(the established triangulation / Unified Marketing Measurement approach): cohort
-**LTV:CAC by acquisition channel** is the unit-economics foundation, with
+(see apex-revenue-and-economics): cohort
+**LTGP:CAC or LTV:CAC by acquisition channel** is the unit-economics foundation, with
 multi-touch attribution as a directional contrast lens layered on top.
 
 How to reason with it:
 
-- **Currency is gross-margin-adjusted LTV:CAC, not blended ROAS.** A 3:1 blended
+- **LTGP:CAC uses gross profit; LTV:CAC uses revenue.** A 3:1 blended
   ratio routinely hides organic at 6:1 subsidizing paid social below 1:1. Always
   read it per channel.
 - **Acquisition vs leverage.** Paid channels (have spend) are where you "go get
@@ -217,8 +217,7 @@ How to reason with it:
   likely underinvested; payback ≤12-18mo SaaS, 3-9mo ecommerce.
 - **Missing inputs read as "—", never a guess.** A channel with no connected
   spend or revenue shows null, not a fabricated number.
-- **The verdict is free intelligence — never gate it.** Apex meters only when it
-  *runs* something (a test, an optimizer, AI narration), not the measurement.
+- **Check usage before promising a cost.** Measurement and orchestration are separate meters with monthly allowances.
 - **Action boundary:** owned channels get an in-Apex action; paid channels get
   advice the merchant applies in their ad platform. Apex does not change bids,
   budgets, or creative on Meta/Google. Beyond the conversions and buyer lists the

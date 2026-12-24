@@ -23,7 +23,7 @@ Check `get_link_domain` and `list_apex_links` in the same workspace. Point the w
 
 ## Event naming
 
-- Use **snake_case** or **dot-separated** consistent verbs: `page_viewed`, `signup_started`, `trial_started`, `notification_clicked`.
+- Check `get_event_spec` with the business's actual vertical and producer first. Keep canonical names such as `page_view`, `user_signed_up`, `trial_started`, `notification_clicked`. Govern genuinely custom snake_case events, don't invent alternate spellings.
 - Include **context** in properties, not in the event name explosion: `track("ui_action", { action: "click", name: "Start trial", location: "pricing" })` vs dozens of `pricing_start_trial_clicked` events.
 - For experiments, include **`experimentId`** and **`variant`** when the event is relevant to that exposure.
 
@@ -110,8 +110,9 @@ import { sendServerEvent, newIdempotencyKey } from "@apex-inc/sdk";
 
 await sendServerEvent(
   { apiKey: process.env.APEX_API_KEY! }, // apex_sk_…
-  { type: "purchase_completed", email, country: order.country, data: { value: 99, currency: "USD" } },
-  { idempotencyKey: stripeEvent.id ?? newIdempotencyKey() },
+  { type: "order_placed", eventId: stripeEvent.id, email, country: order.country,
+    data: { order_id: order.id, value: 99, currency: "USD", products: order.products } },
+  { idempotencyKey: stripeEvent.id },
 );
 ```
 
@@ -119,10 +120,10 @@ Or via MCP for agent-driven test calls:
 
 ```
 send_server_event({
-  type: "purchase_completed",
+  type: "order_placed",
   email: "user@example.com",
   country: "US",
-  data: { value: 99, currency: "USD" },
+  data: { order_id: "sample-order-1", value: 99, currency: "USD" },
   test_mode: true,
   idempotency_key: "test-run-001"
 })

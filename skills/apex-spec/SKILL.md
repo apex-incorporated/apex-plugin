@@ -1,6 +1,6 @@
 ---
 name: apex-spec
-description: The Apex Spec — one event vocabulary for a whole business — and the scan-first wiring method. Use whenever you are instrumenting a merchant's codebase with Apex tracking: audit the code for Spec opportunities FIRST, propose the plan, wire each event where the truth lives, then verify your own work.
+description: Audits and wires Apex tracking using the canonical event vocabulary for the business. Use before instrumenting signup, engagement, checkout, subscriptions, contests, CRM or mobile workflows.
 ---
 
 # Apex Spec — scan-first instrumentation
@@ -12,6 +12,8 @@ fires, never a separate plan. Your job when wiring a codebase is to
 find where each business truth already lives and instrument it there.
 
 ## The method (always in this order)
+
+Confirm the workspace first. `get_authoring_brief` summarizes known industry events and actual arrivals separately. Use `get_event_spec` with its vertical and the real producer surface. Check `list_key_events` for existing conditions and account scope. A recommended event is not evidence that it arrived. For experiments consult apex-belief-spec before proposing a change.
 
 1. **Scan before asking.** Never ask the merchant to enumerate their
    events. Audit the codebase for Spec opportunities:

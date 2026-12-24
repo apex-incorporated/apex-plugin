@@ -5,7 +5,7 @@ description: Recipes for integrating Apex into products — SDK wiring, form tra
 
 # Apex integration cookbook (SDK)
 
-Step-by-step recipes for integrating Apex via the `@apex-inc/sdk` package or an existing website snippet.
+Start with `get_authoring_brief` in the confirmed workspace. Use `get_event_spec` for the real industry, producer and field shapes. Read actual arrivals before writing new tracking. Use the focused playbooks for Segments, Attribution and Campaigns, Mobile Measurement, Partner Network, or revenue and economics. This cookbook connects them to the SDK.
 
 ## Existing website snippet
 
@@ -56,17 +56,32 @@ track("onboarding_completed", { timeToComplete: elapsedMs });
 
 Events like `onboarding_completed` automatically match to active tenant communications when the trigger system is wired.
 
-## Recipe 3: Stripe subscription lifecycle
+## Recipe 3: Stripe subscription lifecycle (canonical `subscription_event`)
+
+Use authenticated server events. The Spec also supports discrete subscription events; use one representation per business change. For the MRR envelope use `subscription_event` with `action` (`start`, `renew`, `upgrade`, `downgrade`, `cancel`, `reactivate`, `trial_convert`) and the recurring amount after the change plus `period_type` (`monthly`, `annual`, `quarterly`, `weekly`) for MRR-bearing actions.
 
 ```typescript
-// In your Stripe webhook handler
-track("subscription_created", { plan: "pro", amount: 9900, currency: "usd" });
-identify(userId, { plan: "pro", lifecycleStage: "paying" });
-
-// On cancellation
-track("subscription_cancelled", { reason: "too_expensive" });
-identify(userId, { lifecycleStage: "churned" });
+// In your Stripe webhook handler (server transport via sendServerEvent)
+await sendServerEvent(
+  { apiKey: process.env.APEX_API_KEY! }, // apex_sk_...
+  {
+    type: "subscription_event",
+    email: customer.email,
+    endUserId: customer.id,
+    data: {
+      product_id: "pro_monthly",
+      action: "start",
+      amount: 99,
+      period_type: "monthly",
+      currency: "USD",
+      seat_count: 5,
+    },
+  },
+  { idempotencyKey: stripeEvent.id },
+);
 ```
+
+For cancellation use `action: "cancel"` and the actual reason. Check `get_revenue_sources` before supplementing a connected billing feed. Never assume two reports are two charges.
 
 ## Recipe 4: Feature usage
 
@@ -97,11 +112,11 @@ For backend events (webhooks, cron jobs, CRM milestones), use the **Server Event
 ```typescript
 import { sendServerEvent, newIdempotencyKey } from "@apex-inc/sdk";
 
-// Stripe webhook example
+// Stripe / backend checkout webhook example (money truth = order_placed)
 await sendServerEvent(
   { apiKey: process.env.APEX_API_KEY! }, // apex_sk_…
   {
-    type: "purchase_completed",
+    type: "order_placed",
     email: customer.email,
     visitorId: cookieJar.get("apex_vid"), // optional but improves stitching
     data: { value: invoice.amount_paid / 100, currency: "USD", order_id: invoice.id },
@@ -249,9 +264,7 @@ Call `list_workspace_environments` (it also returns `unclassified_hosts_seen`) t
 
 ### When NOT to recommend a separate workspace
 
-Some MMP vendors require two workspace keys (sandbox + live). Apex does not. If a merchant asks "should I use a different workspace for beta?" or "do I need a sandbox key?", the answer is **no**: point to `/docs/mobile/test-vs-production` and walk them through Foundations → Tell Apex which hosts are live.
-
-## Related
+Some MMP vendors require two workspace keys (sandbox + live). Apex does not. If a merchant asks "should I use a different workspace for beta?" or "do I need a sandbox key?", the answer is **no**: point to `/docs/mobile/test-vs-production` and walk them through Foundations -> Tell Apex which hosts are live.
 
 ## Recipe: register and read Data Sources
 
@@ -265,8 +278,10 @@ Each producer that sends events into a workspace is a **Data Source** (Website, 
 ## Related
 
 - Event tracking fundamentals: see **apex-growth-tracking** skill
+- Canonical events by industry: see **apex-spec** skill
 - Experiment design: see **apex-experimentation** skill
 - Communication setup: see **apex-communications** skill
+- Attribution, Campaigns, Links, Paid Ads, and Buyer Lists: see **apex-attribution-and-campaigns** skill
 - Affiliate / partner programs: see **apex-partner-network** skill
 
 ## Recipe: Vertical instrumentation (Vertical Widget Packs, 2026-07)
@@ -283,17 +298,14 @@ Month-grain reports map the range to the UTC calendar months it covers.
 ### B2B SaaS — recurring revenue
 
 ```typescript
-// Subscription lifecycle (server transport — money truth). MRR-bearing
-// actions REQUIRE amount + period_type or the event is quarantined for
-// MRR purposes (an annual $299 sub must never read as $299 MRR).
-track("subscription_event", {
-  product_id: "pro_annual",
-  action: "start",           // start|renew|upgrade|downgrade|cancel|reactivate|trial_convert
-  amount: 299, period_type: "annual",   // → $24.92 MRR
-  seat_count: 25,
-});
-// Account economics via identify (typed: ApexAccountTraits)
-identify(user.id, { account_id: "acct_42", plan: "pro", mrr: 24.92, seat_count: 25 });
+// Server only. Give each real occurrence its own stable id, including renewals.
+await sendServerEvent({ apiKey: process.env.APEX_API_KEY! }, {
+  type: "subscription_event", eventId: billingEvent.id, endUserId: user.id,
+  data: { product_id: "pro_annual", action: "start", amount: 299,
+    period_type: "annual", currency: "USD", seat_count: 25 },
+}, { idempotencyKey: billingEvent.id });
+// At verified sign-in, use the actual company id and identify traits:
+identify(user.id, { email: user.email, account: { id: account.id, plan: "pro", mrr: 24.92, seat_count: 25 } });
 ```
 
 Unlocks: MRR waterfall, NRR/GRR, expansion & seats
@@ -308,11 +320,16 @@ Connecting Stripe replaces manual events per account (Stripe wins).
 track("product_view", { product_id: "sku_a", product_name: "Trail Runner", category: "footwear", value: 129.99 });
 track("add_to_cart", { product_id: "sku_a", value: 129.99, quantity: 1 });
 // Money truth from the server:
-track("order_placed", { order_id: "o_1", value: 129.99, currency: "USD" });
+await sendServerEvent({ apiKey: process.env.APEX_API_KEY! }, {
+  type: "order_placed", endUserId: buyer.id, eventId: orderEvent.id,
+  data: { order_id: order.id, product_id: "sku_a", value: 129.99, currency: "USD" },
+}, { idempotencyKey: orderEvent.id });
 // Returns are GOODS BACK; refunds are MONEY BACK — separate events, separate rates:
-track("return_requested", { order_id: "o_1", product_id: "sku_a", reason: "wrong_size" });
-track("return_completed", { order_id: "o_1", product_id: "sku_a", reason: "wrong_size", refunded: true });
-track("purchase_refunded", { order_id: "o_1", value: 129.99, currency: "USD", reason: "wrong_size", product_id: "sku_a" });
+// At the refund webhook, separate from return_requested and return_completed:
+await sendServerEvent({ apiKey: process.env.APEX_API_KEY! }, {
+  type: "purchase_refunded", endUserId: buyer.id, eventId: refundEvent.id,
+  data: { order_id: order.id, product_id: "sku_a", value: refund.amount, currency: "USD" },
+}, { idempotencyKey: refundEvent.id });
 ```
 
 Unlocks: per-product funnel, returns & reasons, AOV/repeat
@@ -330,13 +347,11 @@ track("listing_created", { listing_id: "lst_9", price: 120, currency: "USD" });
 track("search", { query: "trail runner", results_count: 24 });  // results_count powers zero-result-search rate
 track("offer_submitted", { listing_id: "lst_9", amount: 110 });
 // The transaction (SERVER — carries BOTH parties + the take):
-track("transaction_completed", {
-  transaction_id: "txn_1",
-  amount: 120,          // GMV — NEVER credited as your revenue
-  fee_amount: 14.4,     // the take — THIS is your revenue (required for revenue credit)
-  buyer_id: "u_9", seller_id: "sel_1", listing_id: "lst_9",
-  category: "footwear", geo: "US", price_band: "100-250",
-});
+await sendServerEvent({ apiKey: process.env.APEX_API_KEY! }, {
+  type: "transaction_completed", eventId: transaction.id, endUserId: buyer.id,
+  data: { transaction_id: transaction.id, buyer_id: buyer.id, seller_id: seller.id,
+    listing_id: listing.id, amount: 120, fee_amount: 14.4, currency: "USD" },
+}, { idempotencyKey: transaction.id }); // 120 of volume, 14.40 of platform revenue
 // Tag sides via identify so segments work: marketplace_side / is_seller / store_name / payout_method (enum: stripe|paypal|bank_transfer|other)
 identify(user.id, { marketplace_side: "seller", is_seller: true, store_name: "Atlas Outfitters", payout_method: "stripe" });
 ```
@@ -414,7 +429,7 @@ A lead business wants to keep writing to new leads and stop the day one qualifie
 4. `set_journey_goal({ journey_id, key_event_id: "<Qualified>", window_days: 30 })`. The journey's calibrated impact and any test inside it are judged on qualifying, not on opens.
 5. Optional: `add_journey_branch` with `condition: { kind: "key_event_reached", key_event_id: "<a middle key event>" }` to send the further along leads a different letter.
 6. `create_segment({ name: "Leads not yet qualified", conditions: { match: "all", groups: [{ match: "all", conditions: [{ verb: "has", key_event_id: "<Lead captured>" }, { verb: "hasnt", key_event_id: "<Qualified>" }] }] } })` gives the owner the same people as a list to look at or send a one-off to.
-7. `publish_journey` once the owner has read it. For B2B, add `scope: "account"` on the segment's Qualified condition so a whole company drops out when one person there qualifies.
+7. For B2B, `scope: "account"` on a Segment affects membership, not in-flight executions. Check an account-scoped `key_event_not_reached` branch before each follow-up. Verify with two colleagues, then dry-run `publish_journey` and ask for approval before publishing.
 
 ## Recipe: send qualified leads to Meta
 
@@ -442,7 +457,7 @@ A journey that starts when someone joins a segment starts only people who join a
 
 The owner asks "which campaign is getting me signups?" or "is the podcast worth it?". `get_efforts` answers on one ruler for every kind of effort.
 
-1. `list_key_events` shows the key events in funnel order, the goal, and what each counts (which form on which page, or which named event). If the owner names a different goal, `update_key_event` with `is_current_goal: true` first so every report leads with it.
+1. `list_key_events` shows what each outcome counts. For another outcome pass `key_event_ids` to `get_efforts`. Never change the workspace's main Key Event to answer a report.
 2. `get_efforts({ grain: "campaign" })` lists each campaign with spend, people, how many reached each key event and the cost of each. Rows marked `›` open: `get_efforts({ grain: "ad", parent_grain: "campaign", parent_ref: "<ref>" })` lists that campaign's ads. Use `grain: "link"` or `"post"` for Apex Links and posts. Ad and post rows carry a link to their page in Apex; hand that to the owner instead of describing where to click.
 3. `compare: "previous"` adds each row's earlier figures. `people_of: "<ref>"` lists who a row brought, with the key events they reached and the path they came by, 50 at a time. The reply says when there are more; pass `people_offset` (and `people_limit`) for the next page.
 4. A campaign whose people go through their own steps (a webinar: registered, attended, booked a call) can be judged on them: `set_campaign_steps({ campaign_id, key_event_ids: [...] })`, first step first, ids from `list_key_events`. Its row then lists the steps. An empty list goes back to the goal.
@@ -493,7 +508,7 @@ Experiments live under `apex.experiments.*` (`list`, `get`, `getResults`, `activ
 
 ## Recipe: Buyer lists on ad platforms (MCP)
 
-A buyer list is one of the workspace's segments, kept on Meta, Google or TikTok by Apex and refreshed every day. The owner picks it on an ad set once, to leave buyers out of prospecting or to find more people like them. Same as Attribution → Ad platforms → Who sees your ads.
+A buyer list uses a Segment. Check `list_audience_goals` for eligible networks in this workspace and `list_audiences` for actual delivery. An ad account that can report a sale is not automatically approved to receive a buyer list. Show the owner the exact Segment, destinations, holdout and any refusal before changing anything.
 
 1. `list_audiences` shows each list, its segment, the goal it was made for, the platforms it goes to, the platforms it actually reached, and how many people it holds back.
 2. `update_audience` changes where a list goes (`platforms`) or how many people are held back (`holdout_percent`: 0, 5, 10 or 20). 0 stops holding anyone back. Dropping a platform the list already reached deletes the list there, which cannot be undone. Without `confirm_delete: true` the tool changes nothing and lists those platforms in `would_delete_from`; ask the owner, then call again with it. A platform that refuses the delete comes back in `refused`.
@@ -503,13 +518,13 @@ A held-back list that belongs to an Ad holdout experiment is the experiment's. T
 
 When someone asks to be deleted or opts out of ads, Apex takes them off every list right away. If a platform refuses or isn't connected, they stay on it, and `list_audience_removals` shows them: how many each list still owes per platform, why, and what the platform said. Apex retries every day for 30 days, then stops (`stopped_retrying`) and waits for the owner. Tell the owner plainly that people who asked to be removed are still being shown ads there. If `why` is `not_connected`, the owner reconnects the platform; then call `retry_audience_removals` with the list's id, which also tries the ones Apex stopped on. Its `still_owed` says who is left.
 
-To add a list, start from what the owner wants its ads to do. `list_audience_goals` returns four goals: `win_back` (bought, but not within `window_days`, which comes from the workspace's kind of business), `stop_paying` (everyone who ever bought, left out of ads for new people), `interested` (added to cart or started checkout in the last 30 days and never bought; `locked` until those events arrive) and `lookalike` (everyone who bought, with what each spent, for a Meta value-based lookalike). Each says where its list can go now (`networks`) and which lists the workspace already made for it (`lists`). If a goal already has a list, ask whether they want another rather than a copy. Tell the owner who goes and where, then call `add_audience` with the goal and `confirm: true`. Apex saves the goal's rule as a segment named after the list, so the owner can change who's on it in Segments, and sends the list right away unless `send_now: false`. The result's `sent` says how many people each platform took. Spend goes only to Meta: neither Google's nor TikTok's list upload takes it, so a list that carries spend reaches them as the same people without it. Say so rather than calling a Google or TikTok list value-based.
+`list_audience_goals` reports `win_back` (lapsed buyers), `stop_paying` (exclude buyers from prospecting), `interested` (recent cart or checkout activity without a purchase) and `lookalike` (Meta value-based lookalike only). Read `window_days`, `locked`, `networks` and existing `lists`. Reuse a match. `add_audience` creates a Segment and sends immediately unless `send_now: false`. Use only approved `platforms` and pass `confirm: true` only after approval. Check `sent` and any refusal. Never promise spend-based matching on Google, LinkedIn or TikTok.
 
 Before sending one of the workspace's own events (a trial start, a booked demo) to its ad platforms, call `preview_ad_platform_send` with the event name and what it means (`purchase`, `lead`, `signup`, `subscription`, `add_to_cart`, or `something_else`). Show the owner which platforms would hear it, under what name, and which can't and why, plus the `estimate`: how often it happened in the last 30 days and what a month of sends costs at the workspace's price. It saves and sends nothing.
 
 When the owner says yes, call `add_ad_platform_send` with the same event and meaning and `confirm: true`. It saves the send on the workspace's Conversion for that event, so experiments and goals count the same thing. If that Conversion already means something else, the tool is refused; change the meaning on Conversions first rather than picking a different meaning to get around it. For `something_else`, Apex makes the custom conversion on Meta itself so campaigns can optimize for it, and a rule on LinkedIn. If `couldnt_make` comes back, tell the owner that platform's reason. A platform showing `not_agreed` only hears it after the owner agrees on Attribution → Ad platforms; the tool never agrees for them. If `without_consent_answer` is `not_sent`, only events that carry a yes go out. `list_ad_platform_sends` shows what is being sent, and `remove_ad_platform_send` stops one and keeps the Conversion.
 
-Google only takes the sales Apex sends into an "Import from clicks" conversion. When the Google Ads page says the account has none (or only website-tag conversions), tell the owner Apex can make one in their Google Ads, then call `create_google_purchase_conversion` with `confirm: true`. It defaults to the account sales go to and saves the new conversion as where they go. If `primary` is false, say Apex made it secondary because their tag already counts purchases, so Google doesn't count each sale twice. If `email_matching` is false, only sales that came from a Google ad click count until the owner turns on enhanced conversions for leads in Google Ads (Goals, then Settings). If `saved` is false, the owner still has to sign in or agree on the Google Ads page.
+Google requires an "Import from clicks" conversion for these sales. If it is missing, propose the exact account and ask permission before `create_google_purchase_conversion` with `confirm: true`. If `primary` is false, the conversion is secondary to avoid counting purchases twice. If `email_matching` is false, only sales with a Google ad click qualify until the owner enables enhanced conversions for leads. If `saved` is false, the conversion was made but the owner still needs to sign in or agree on the Google Ads page.
 
 ## Recipe: Reconcile a contest from the business's server
 
@@ -548,11 +563,11 @@ A workspace has one funnel (`funnel_id: "main"`). Steps say where a Person or Ac
 2. **Start from a starting funnel**: call `list_funnel_templates` to see all eleven starting funnels and which ones are offered for the workspace's growth model. Call `get_funnel_steps({ template_id })` to inspect a specific proposal and what is `not_set_up` yet.
 3. **Add or edit steps (preview first)**: call `preview_funnel_steps({ steps, goal_step_id, left_key_event_ids })`. It moves no one and returns `preview_id` (valid 15 minutes), `people_moving`, step-to-step moves with sample people, and `segments_using_steps`. Show this preview to the owner and link them to `/dashboard/key-events?tab=funnel`.
 4. **Edit a Key Event safely**: renames and funnel order save immediately with no version change. When changing `sources` or `entity_scope` on an actively used Key Event, `update_key_event` previews every affected surface first and returns a `preview_token`; ask the owner whether to `keep_prior_versions` (default) or `recheck_against_new_rule`, then call `update_key_event` again with `confirm: true` and `preview_token`.
+5. **Accept or save after owner approval**: call `accept_funnel_proposal({ preview_id, confirm_people_moving, ... })` for the first accept, or `save_funnel_steps({ expected_version, preview_id, confirm_people_moving, ... })` for later edits. Rename or definition-only edits move zero people and need no preview. A refused save changes nothing.
+6. **Why did this number change?**: call `list_funnel_changes` to inspect the **Funnel changed** log (who changed it, confirmed vs. moved counts, anyone left behind), or pass `change_id` to list the exact people moved by that change.
+7. **Judge a campaign on a different step**: call `update_campaign_journey({ campaign_id, goal_step_id, hidden_step_ids })`. The goal step cannot be hidden, and hiding a step only hides it on that campaign.
+8. **See which campaigns a person entered**: call `get_person({ person_id })` to read their `funnelPosition` and their `campaigns` trail (including arrival link/page, steps reached with dates, and tests shown).
 
 ## Recipe: Compare groups on Engagement (descriptive, not causal)
 
-Use `compare_segments` (or SDK `compareSegments` / `/dashboard/engagement/compare`) to compare up to 5 segments (with exact pairwise overlap) or 1 contact trait (up to 10 values) on Activation, D7/D30 Retention, Churn, and — in workspaces with payouts or contests — Handle and Net per person (with an explicit `time_basis`: `all_time` or `window`). Groups below `MIN_ELIGIBLE_N` (10) omit noisy percentages and carry a small-sample badge. Always explain that group comparison is descriptive observation of current membership, not a causal test, and recommend `plan_experiment` when the owner wants to test cause and effect.
-4. **Accept or save after owner approval**: call `accept_funnel_proposal({ preview_id, confirm_people_moving, ... })` for the first accept, or `save_funnel_steps({ expected_version, preview_id, confirm_people_moving, ... })` for later edits. Rename or definition-only edits move zero people and need no preview. A refused save changes nothing.
-5. **Why did this number change?**: call `list_funnel_changes` to inspect the **Funnel changed** log (who changed it, confirmed vs. moved counts, anyone left behind), or pass `change_id` to list the exact people moved by that change.
-6. **Judge a campaign on a different step**: call `update_campaign_journey({ campaign_id, goal_step_id, hidden_step_ids })`. The goal step cannot be hidden, and hiding a step only hides it on that campaign.
-7. **See which campaigns a person entered**: call `get_person({ person_id })` to read their `funnelPosition` and their `campaigns` trail (including arrival link/page, steps reached with dates, and tests shown).
+Use `compare_segments` (or SDK `compareSegments` / `/dashboard/engagement/compare`) to compare up to 5 segments (with exact pairwise overlap) or 1 contact trait (up to 10 values) on Activation, D7/D30 Retention, Churn, and (in workspaces with payouts or contests) Handle and Net per person (with an explicit `time_basis`: `all_time` or `window`). Groups below `MIN_ELIGIBLE_N` (10) omit noisy percentages and carry a small-sample badge. Always explain that group comparison is descriptive observation of current membership, not a causal test, and recommend `plan_experiment` when the owner wants to test cause and effect.
