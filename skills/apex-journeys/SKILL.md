@@ -133,7 +133,7 @@ Sharing a start is different and usually fine: several Adoption Milestones start
 
 ### Preview the next 14 days together
 
-`simulate_inbox` is read-only. Start with `{}` for the workspace's funnel presets, available letters and schedules. Then try `events: [{event_name: "user_signed_up", day_offset: 0}, {event_name: "order_placed", day_offset: 1}]` with optional `properties`, `traits`, `minute_offset` and `include_drafts`. A real profile (`contact_id`) needs workspace admin access. Example profiles assume reachable channels.
+`simulate_inbox` is read-only. Start with `{}` for the workspace's funnel presets, available letters and schedules. Then try `events: [{event_name: "user_signed_up", day_offset: 0}, {event_name: "order_placed", day_offset: 1}]` with optional `properties`, `traits`, `minute_offset` and `include_drafts`. A real profile (`contact_id`) needs workspace admin access. Example profiles default to all channels reachable; pass `available_channels` (e.g. `{ mobile_push: false }`), `opted_out_channels`, `marketing_opt_out`, or `in_global_holdout` to test unreachable channels, opt-outs, and global holdout on example profiles.
 
 `proposals: [{communication_id: "receipt", on_event: "order_placed", day_offset: 0}]` means the app would request that receipt when the order arrives. Omit `on_event` for a proposed one-off. A template alone isn't proof of a send. A Milestone and its journey count once.
 
