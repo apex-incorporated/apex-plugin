@@ -68,6 +68,8 @@ When the next step needs a person (payment, an ad or app store console, DNS, leg
 ## 8. First value
 Show actual arrivals with apex_recent_events and its live stream link. Read the industry event and belief Spec with get_event_spec and list_belief_library. Compare list_key_events, list_beliefs and plan_experiment against past tests, calibration and reachable volume. Library ideas are not evidence. Propose one feasible experiment or use recommend_communications for a draft message. Explain why. Get approval before creating drafts, and separate approval before publishing.
 
+Before drafting the first customer-facing email, push, or experiment copy, check whether `.apex/brand-voice.md` and `.apex/brand-truth.md` exist in the repo. If not, offer a quick, skippable step to draft both in the merchant's repo from their live site, codebase, and top-performing `list_organic_posts` for owner review so future messaging sounds authentically like the brand without inventing unapproved claims.
+
 ## Handing off drafts to a team or client
 Follow **apex-messaging-craft**. Separate existing live programs from proposed improvements and saved drafts. Link to the actual workspace. Never claim everything is off without checking. Before new work read the relevant guide via `get_apex_skill` for Segments, mobile measurement, revenue and economics, or Attribution and Campaigns.
 

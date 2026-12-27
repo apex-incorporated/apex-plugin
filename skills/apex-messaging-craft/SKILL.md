@@ -11,14 +11,17 @@ Use `get_authoring_brief` in the confirmed workspace. For experiments, read `get
 
 Before writing a single headline, subject line, or notification:
 
-1. **Read brand guardrails first** when present: `.apex/brand-truth.md` (allowed facts), `.apex/brand-voice.md` (tone), `.apex/lexicon.md` (word rules). Never invent discounts, shipping promises, guarantees, or dates that aren't backed by the business.
-2. **Mine the repo and live website:** Pull real offers, numbers, customer proof, pricing mechanics, product screenshots/CDN imagery, and exact routes. Generic placeholder copy destroys trust.
+1. **Read brand guardrails first — and offer to draft them if missing:** Check `.apex/brand-truth.md` (allowed facts and compliance boundaries), `.apex/brand-voice.md` (tone, idioms, phrasing rules), and `.apex/lexicon.md` (word rules) in the merchant's repo. If `.apex/brand-voice.md` or `.apex/brand-truth.md` does not exist yet, offer a quick, skippable upfront step before drafting the first email or experiment: synthesize a 1-page `.apex/brand-voice.md` and `.apex/brand-truth.md` right inside the merchant's Git repo from their codebase, live website, and top-performing synced social posts (`list_organic_posts`) for the owner to review and commit. Keeping voice and truth in the merchant's repo stops both unverified claims and flat, robotic prose — with zero server-side compliance liability.
+2. **Study the merchant's real voice via `list_organic_posts` + live site + repo:** Call `list_organic_posts` (sorting by views/engagement when available) alongside inspecting the live website and repo. Real high-performing posts reveal the exact banter, customer stories, and phrasing that already resonate with their audience. Pull real offers, numbers, verified social proof, product screenshots/CDN imagery, and exact routes. Generic placeholder copy destroys trust.
 3. **Mirror the workspace's person noun:** Use the word the workspace uses (`Player`, `Customer`, `Member`, `Client`, `Lead`) instead of raw technical nouns like "end-user" or "contact."
 
-## 2. Universal voice rules
+## 2. Universal voice & persuasive craft rules
 
-Write at a **7th–8th grade reading level**, the way a sharp founder or teammate explains something to a friend over coffee:
+Write at a **7th–8th grade reading level**, the way a sharp founder or teammate explains something to a friend over coffee — staying strictly truthful without flattening into a cautious legal or SaaS memo:
 
+- **Open in the customer's real moment, not a stiff template.** Lead with a vivid scene, feeling, or milestone from their world instead of robotic SaaS openers like `"Hi golfer, it looks like you..."` or `"Your account is ready."`
+- **Use verified social proof and real outcomes.** Anchor persuasion in real, approved numbers, community stories, and proven angles from `.apex/brand-truth.md`, the live product, and top-performing `list_organic_posts` — never invent payouts, countdowns, or guarantees.
+- **Test distinct emotional and identity hooks.** In A/B variants, contrast genuinely different human motivations (for example, friendly competition vs. quick personal win vs. social proof) while keeping the offer and facts honest.
 - **Short, spoken sentences.** Read every line aloud. Aim for 15–20 words or fewer; split stacked clauses.
 - **Use natural contractions.** `we'll`, `it's`, `don't`, `you're`, `that's`, `haven't`. Formal uncontracted prose feels stiff.
 - **Concrete beats vague.** `"60-second ID check"` beats `"quick onboarding verification"`. `"$500 payout"` beats `"exciting rewards"`.
