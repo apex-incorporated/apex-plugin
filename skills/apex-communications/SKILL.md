@@ -20,6 +20,10 @@ Before writing a single subject line:
 
 Read `get_communication` before editing. Compare Control with each variant. Missing fields inherit; a blank is an explicit choice. With `edit_communication`, change only the requested `push_title`, `push_body`, `in_app_title` or `in_app_body`. Set `variant_key` only to change that variant. Set shared `push_tap_url` and `in_app_tap_url` on Control. Keep relative paths relative. Use `preview_communication` with `version: "draft"` and optional `merge_data` to check each channel's rendered copy, tap destination, and `bareTokenWarnings`. Never invent missing order or account IDs. Preview does not send or publish.
 
+### Scoped in-app Inbox notifications
+
+Read `get_inbox_settings` before authoring multi-workspace or B2B in-app notifications, and update the workspace default with `set_inbox_settings` (`default_scope`: `"user"`, `"account"`, or `"sub_account"`, plus optional `scope_attribute_key`). Override individual letters with `inbox_scope` (`"inherit"`, `"user"`, `"account"`, or `"sub_account"`) on `create_communication` or `edit_communication`, and test scoped inbox or push delivery with `scope_id` on `send_test_communication`. Read and clear state is personal to each user; if a multi-workspace user receives a scoped alert without an explicit `scope_id`, Apex falls back to person-wide visibility and records a warning rather than guessing.
+
 ## 2. Pull real product visuals and context from the codebase and live site
 Read the merchant's actual repo and live website so every message feels designed in-house:
 - **Exact pricing & conversion motion:** Never write "7-day free trial ending" for a usage-based free tier, or "click Subscribe" for a sales-assisted enterprise workflow. Match the real model (`self-serve`, `hybrid`, `sales-assisted`, `transaction`, `two-sided`).
