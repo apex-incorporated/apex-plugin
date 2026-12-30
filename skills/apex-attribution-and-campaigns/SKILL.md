@@ -1,6 +1,6 @@
 ---
 name: apex-attribution-and-campaigns
-description: Measures Attribution, Apex Links and Campaigns, organic posts and ad platforms. Use when comparing channels, setting up eligible conversion sends or buyer lists, or checking Apple Ads installs and spend.
+description: Measures Attribution, Apex Links and Campaigns, organic social posts and ad platforms. Use when creating or backfilling Apex Links, tagging social posts, comparing channels, setting up eligible conversion sends or buyer lists, or checking Apple Ads installs and spend.
 ---
 
 # Apex Attribution, Campaigns, Links, and Ads (MCP)
@@ -31,10 +31,14 @@ Apex attributes revenue, Key Events, and people on one shared ruler across paid 
 
 After ads are connected, create a paid Apex Link before inventing manual UTMs:
 
-1. Check `get_link_domain` first. To put links on the merchant's own host (for example `get.brand.com`), ask the owner for the host, call `set_link_domain({ host })`, hand them the exact DNS record (`short_name` and `full_name` with host-specific warnings), then verify with `check_link_domain`.
-2. Call `create_apex_link` (paid medium by default; pass `placement: "social-post"`, `"social-bio"`, or `"other"` with `source` for unpaid placements so organic traffic never lands in paid reporting). Omit `slug` unless the owner wants a specific path; Apex auto-names and reuses identical destination + tag links (`reused: true`).
-3. For one piece of content going to several networks (organic + paid), call `create_apex_links_for_content({ campaign_id, variant, destination, places: [...] })`, then save published post URLs with `set_apex_link_post({ slug, post_url })` so YouTube, TikTok, and X covers populate automatically.
-4. Keep website landings separate from app store routing: `update_apex_link` accepts `store_routing: false` for web-only pages or `true` for configured App Store / Play Store routing. Check clicks via `list_apex_links` and ask before calling `archive_apex_link` on a link with traffic.
+1. Check `get_link_domain` first. One custom link domain per workspace is free with no card required. To put links on the merchant's own host (for example `get.brand.com`), ask the owner for the host, call `set_link_domain({ host })`, hand them the exact DNS record (`short_name` and `full_name` with host-specific warnings), then verify with `check_link_domain`.
+2. **Tag every social post and ad with `campaign_name` + `variant` (never stuff them only into `slug` or `name`):**
+   - `campaign_name` = the launch, offer, or content series (for example `john-daly`, `tutorials`, `winners`, `spring-launch`).
+   - `variant` = the specific post, video, or creative (for example `believe-in-yourself`, `founder-story`), identical across every platform so Apex rolls up one piece of content across networks and compares organic vs. paid side by side.
+   - Omit `slug` unless the owner wants a specific short path; Apex auto-names cleanly from campaign + platform (`john-daly-instagram`) and reuses identical links (`reused: true`). Never put `facebook-` / `instagram-` in the slug to identify the platform, because Apex tracks the platform from `platform`.
+3. Call `create_apex_link` (paid medium by default; pass `placement: "social-post"`, `"social-bio"`, or `"other"` with `source` for unpaid placements so organic traffic never lands in paid reporting). Never reuse an organic post link in a boosted or paid ad; create a separate `paid-ad` link with the same `campaign_name` and `variant`. On Instagram and TikTok (where captions aren't clickable), use `social-bio` for the profile link and `social-post` for story stickers, link hubs, DMs, or comments.
+4. For one piece of content going to several networks (organic + paid, including backfilling already-published posts), call `create_apex_links_for_content({ campaign_id, variant, destination, places: [{ placement, platform, post_url }] })` (or pass `campaign` for a series name when there is no saved Apex Campaign). You can also attach or update live post URLs later with `set_apex_link_post({ slug, post_url })` so YouTube, TikTok, and X covers populate automatically.
+5. Edit or backfill existing links without losing their slug or clicks via `update_apex_link`: it accepts `campaign_name`, `variant`, `post_url`, `name`, `destination_url`, `ios_url`, `android_url`, and `store_routing` (`false` for web-only pages, `true` for configured App Store / Play Store routing). Check clicks via `list_apex_links` and ask before calling `archive_apex_link` on a link with traffic.
 
 ## 3. Cross-Platform Apex Campaigns (Seen to Bought)
 
