@@ -254,7 +254,15 @@ An Apex Link with no tags still credits the people who came through it — recor
 ## Related
 
 - Experiments and variants: **apex-experimentation** skill.
-- Programmatic experiment management: `@apex-inc/sdk` management client (`createManagementClient`) where available. Grouped by surface: `apex.experiments.*`, `apex.links.*`, `apex.keyEvents.*`, `apex.funnel.*`, `apex.conversions.*`, `apex.adoption.*`, `apex.communications.*`, `apex.mobile.skan.*`.
+- Programmatic experiment management: `@apex-inc/sdk` management client (`createManagementClient`) where available. Grouped by surface: `apex.experiments.*`, `apex.links.*`, `apex.keyEvents.*`, `apex.funnel.*`, `apex.conversions.*`, `apex.adoption.*`, `apex.communications.*`, `apex.partners.*`, `apex.mobile.skan.*`.
+
+## Embedded Partner Referrals measurement
+
+When a merchant embeds customer referrals inside their app or website (`<ApexPartnerShare />`, `useApexPartner`, `window.apex.partner.open()`, or `Apex.shareReferral()`):
+
+- Track the 4 canonical Apex Spec events: `partner_prompt_viewed`, `partner_enrolled`, `partner_link_shared`, and `partner_portal_opened`.
+- Embedded referral conversions are stamped `attributionSource: "embedded_customer_referral"` so Attribution and Beliefs separate customer referrals from creator/affiliate programs, paid ads, and organic social.
+- Monitor the 6-stage funnel (`Prompt viewed -> Enrolled -> Shared -> Clicked -> Converted -> Paid`) and any **Accrued, waiting on Stripe** balances on `/dashboard/partners`.
 
 ## Your funnel
 
