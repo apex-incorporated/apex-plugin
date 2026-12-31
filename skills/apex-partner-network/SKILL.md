@@ -118,3 +118,4 @@ const {
 ```
 
 4. **Monitor & nudge over MCP:** Use `get_embedded_referral_funnel` to inspect `Prompt viewed -> Enrolled -> Shared -> Clicked -> Converted -> Paid` plus accrued balances waiting on Stripe, and `remind_unconnected_referrers({ confirm: true })` (after owner approval) to send 30-day-capped friendly cash-waiting nudges.
+5. **Spoken Partner Vanity URLs (`brand.com/creator` & `get.brand.com/creator`):** Use `list_partner_vanity_links` and `set_partner_vanity_link` to grant merchant-owned single-segment spoken paths (case-insensitive, reserved-route protected, optional paired promo code, optional 1-click Shopify URL Redirect sync, clean homepage 302 sunset or branded 410 Offer Ended page, and explicit `fallback_program_id` when a program expires). For Next.js root domains (`brand.com/markrober`), wire `apexVanityLinkMiddleware` + `resolveApexVanityOffer` from `@apex-inc/next` (>= 0.3.0).
