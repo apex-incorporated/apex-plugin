@@ -24,6 +24,9 @@ Merchants offer programs, and each partner can join several with one `@handle`, 
 | `approve_payouts` / `reject_payouts` | Approval requires the reviewed IDs, `expected_fee` and payout approval permission. Rejection takes `conversion_ids` and optional `reason`, reverses the sales and opens an audit case. Get explicit approval for either action. |
 | `get_effective_fees` | Disclose exact workspace facilitation fees (`bps`, `flatUsd`, `isCustom`). |
 | `vouch_for_partner` | Bump a trusted partner's tier for 60 days (requires explicit owner indemnity acknowledgement). |
+| `get_embedded_referral_funnel` | Read the 6-stage embedded customer referral funnel (`Prompt viewed -> Enrolled -> Shared -> Clicked -> Converted -> Paid`) and accrued balances waiting on Stripe/email setup. |
+| `remind_unconnected_referrers` | Preview (default) or send (`confirm: true`, 30-day cooldown) a friendly "Cash waiting" reminder to embedded referrers who earned commissions but haven't connected Stripe yet. |
+| `get_signed_sign_ins` / `set_signed_sign_ins` | Read the workspace sign-in secret for zero-backend-route `userHash` auth or toggle Signed sign-ins enforcement (admin only; never put the secret in client code). |
 
 ## Core Rules (Never Skip)
 
@@ -74,3 +77,40 @@ const queue = await apex.listPendingPayouts();
 ```
 
 SDK parity methods: `listPrograms`, `listProgramMembers`, `createProgram`, `updateProgram`, `invitePartner` (catches `ApexPartnerOverlapError` -> `confirmOverlap`), `updateMembershipRate`, `resetMembershipRate`, `applyProgramDefaultToMembers`, `listPendingPayouts`, `approvePayouts`, `getEffectiveFees`, and `vouchForPartner` (`indemnityAcknowledged: true`). Partner self-signup and Stripe Connect Express onboarding happen in the hosted Partner Portal (`partners.apex.inc`).
+
+## Embedded Customer Referrals (1-Tap In-App / Web Share Tab)
+
+Turn signed-in customers into active referrers inside your app or website with zero password wall and zero upfront Stripe KYC:
+
+1. **Draft the embedded program over MCP:**
+   Call `create_partner_program` (or `update_partner_program`) with `visibility: "private"`, `embedded_enrollment: { enabled: true, allowed_return_url_prefixes: ["myapp://"], existing_partner_behavior: "enroll_in_this_program", promo_precedence: "promo_wins", share_headline, share_subtitle, terms_summary }`, and optionally `coupon_codes_enabled: true`, `coupon_discount_label`. Activate (`status: "active"`) after owner preview approval.
+2. **Choose client auth (zero dashboard clicks over MCP):**
+   - **Zero-backend-route `userHash`:** Call `get_signed_sign_ins` to read the workspace signing secret (keep server-side in `APEX_SIGN_IN_SECRET`; compute `userHash = signSignIn(secret, email)` in your auth session response). Never pass client-editable emails when using `userHash` — Apex resolves the server-vouched Contact email.
+   - **15-minute `embedToken`:** Call `create_server_key` (`apex_sk_*`), then on your backend call `createManagementClient({ workspaceKey, apiKey }).partners.mintEmbedToken({ endUserId, email, emailVerified: true, programId })` (mints a `partner:embed` token via `POST /api/v1/tokens/end-user`).
+3. **Wire React + Capacitor / React Native (or drop-in `<ApexPartnerShare />` / `window.apex.partner.open()`):**
+
+```typescript
+import { useApexPartner } from "@apex-inc/react";
+import { Apex } from "@apex-inc/capacitor-plugin";
+
+const {
+  enrolled, blockedReason, program, partner, offlineQr,
+  enroll, openPortal, provisionPromoCode, share,
+} = useApexPartner({
+  auth: { workspaceKey, endUserId: playerId, userHash }, // or { token: embedToken }
+  programId,
+  surface: "app_share_tab",
+  onShare: async ({ shareUrl, text, title, qrSvg, programId: pid }) => {
+    await Apex.shareReferral({ shareUrl, title, text, qrSvg, programId: pid, cacheKey: `${workspaceKey}:${playerId}` });
+  },
+  onOpenPortal: async (url) => {
+    await Apex.openPartnerPortal({ url, programId, surface: "app_share_tab" });
+  },
+});
+// Self-excluded players return `blockedReason === "self_excluded"`.
+// Render `(partner?.qrSvg ?? offlineQr?.qrSvg)` for offline frame-1 QR scanning,
+// `openPortal({ returnUrl: "myapp://share" })` for 60s single-use SFSafariViewController handoff,
+// and `provisionPromoCode()` for lazy Stripe/Shopify code reveal.
+```
+
+4. **Monitor & nudge over MCP:** Use `get_embedded_referral_funnel` to inspect `Prompt viewed -> Enrolled -> Shared -> Clicked -> Converted -> Paid` plus accrued balances waiting on Stripe, and `remind_unconnected_referrers({ confirm: true })` (after owner approval) to send 30-day-capped friendly cash-waiting nudges.
